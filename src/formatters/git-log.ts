@@ -1,5 +1,6 @@
 import colors from 'picocolors';
-import type { Blame } from './blame.js';
+import type { Report } from './blame.js';
+import { defaultLocation } from './cache.js';
 import { blameAsync, blameSync } from './blame.js';
 import { getUserEmail } from './get-user-email.js';
 import { relativeDate } from './relative-date.js';
@@ -47,6 +48,8 @@ function styles(palette: ReturnType<typeof colors.createColors>): Styles {
 }
 
 export const defaultConfig = Object.freeze({
+  cache: true,
+  cacheLocation: defaultLocation,
   email: undefined,
   emailRegExp: undefined,
   gutter: '  ',
@@ -58,6 +61,10 @@ export const defaultConfig = Object.freeze({
 });
 
 export interface Config {
+  /** Reuse attribution for unchanged, committed lines. */
+  cache?: boolean;
+  /** Cache directory, relative to the ESLint working directory. */
+  cacheLocation?: string;
   /** Match the author's complete email address, including case. */
   email?: string | undefined;
   /** When both filters are set, the address must match both. */
@@ -70,7 +77,7 @@ export interface Config {
 
 function render(
   results: readonly LintResult[],
-  files: Blame,
+  { files, abbrev, blankBoundary }: Report,
   config: Config,
   color?: boolean,
 ) {
@@ -129,7 +136,10 @@ function render(
       const { commit, timestamp, email, boundary } = info;
       if (config.style || commit !== lastCommit) {
         lastCommit = commit;
-        const hash = (boundary ? '^' : '') + commit.slice(0, 7);
+        const hash =
+          boundary && blankBoundary
+            ? ''
+            : (boundary ? '^' : '') + commit.slice(0, abbrev);
         const date = relativeDate(now - timestamp);
         footer = `${footIndent}${style.commit(hash)} ${style.email(`<${email}>`)} ${style.date(`(${date})`)}\n`;
       }
@@ -151,11 +161,11 @@ export function createGitLogFormatter(config: Config = {}) {
   ) {
     // ESLint supplies a context and awaits formatters. Direct callers expect a string.
     if (context) {
-      return blameAsync(results, context.cwd).then((files) =>
+      return blameAsync(results, context.cwd, config).then((files) =>
         render(results, files, config, context.color),
       );
     }
-    return render(results, blameSync(results), config);
+    return render(results, blameSync(results, config), config);
   }
 
   formatter.defaultConfig = defaultConfig;

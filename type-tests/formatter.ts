@@ -7,6 +7,8 @@ import format, {
 } from 'eslint-formatter-git-log';
 
 const config: Config = {
+  cache: true,
+  cacheLocation: 'build/cache',
   email: format.getUserEmail(),
   emailRegExp: /@example\.org$/,
   style: { commit: (hash) => hash.toUpperCase() },
@@ -27,3 +29,8 @@ format.withConfig({ email: /example/ });
 format.withConfig({ style: { email: () => 42 } });
 // @ts-expect-error An ESLint context makes the call asynchronous.
 export const invalid: string = custom(input, context);
+
+// @ts-expect-error The cache setting is boolean.
+format.withConfig({ cache: 'enabled' });
+// @ts-expect-error The cache location is a directory path.
+format.withConfig({ cacheLocation: 42 });

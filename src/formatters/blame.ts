@@ -1,7 +1,9 @@
 import os from 'node:os';
 import { resolve } from 'node:path';
 import { git, gitSync, pathBatches } from './git.js';
-import type { LintResult } from './git-log.js';
+import type { Config, LintResult } from './git-log.js';
+import { planCache, restore } from './cache.js';
+import { settingsSync, getSettings } from './repository.js';
 
 const blame = ['blame', '--incremental'];
 
@@ -18,6 +20,12 @@ export interface Attribution {
 type Lines = Map<number, Attribution | undefined>;
 // Only files confirmed as untracked by Git have a null entry.
 export type Blame = Map<string, Lines | null>;
+
+export interface Report {
+  files: Blame;
+  abbrev: number;
+  blankBoundary: boolean;
+}
 
 function collectLines(results: readonly LintResult[]): Blame {
   const files: Blame = new Map();
@@ -36,7 +44,9 @@ function collectLines(results: readonly LintResult[]): Blame {
 function* commands(files: Blame) {
   for (const [filePath, lines] of files) {
     if (!lines) continue;
-    const sorted = [...lines.keys()].sort((a, b) => a - b);
+    const sorted = [...lines.keys()]
+      .filter((line) => lines.get(line) === undefined)
+      .sort((a, b) => a - b);
     let ranges: string[] = [];
     for (let i = 0; i < sorted.length; i++) {
       const start = sorted[i];
@@ -105,9 +115,24 @@ function parse(output: string, lines: Lines) {
   }
 }
 
-export function blameSync(results: readonly LintResult[]) {
+export function blameSync(
+  results: readonly LintResult[],
+  config: Config,
+): Report {
   const files = collectLines(results);
   const cwd = process.cwd();
+  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
+  const { abbrev, blankBoundary, config: raw } = settingsSync(cwd);
+  const plan = planCache(files, cwd, config);
+  let status = '';
+  if (plan) {
+    try {
+      status = gitSync(plan.statusArgs, cwd);
+    } catch {
+      /* Blame handles Git errors. */
+    }
+  }
+  const save = restore(plan, status, raw, files);
   let checked = false;
   for (const { filePath, args, lines } of commands(files)) {
     try {
@@ -126,11 +151,23 @@ export function blameSync(results: readonly LintResult[]) {
       if (files.get(filePath) !== null) throw error;
     }
   }
-  return files;
+  save?.();
+  return { files, abbrev, blankBoundary };
 }
 
-export async function blameAsync(results: readonly LintResult[], cwd: string) {
+export async function blameAsync(
+  results: readonly LintResult[],
+  cwd: string,
+  config: Config,
+): Promise<Report> {
   const files = collectLines(results);
+  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
+  const plan = planCache(files, cwd, config);
+  const [{ abbrev, blankBoundary, config: raw }, status] = await Promise.all([
+    getSettings(cwd),
+    plan ? git(plan.statusArgs, cwd).catch(() => '') : '',
+  ]);
+  const save = restore(plan, status, raw, files);
   const queue = commands(files);
   let checked: Promise<void> | undefined;
   async function checkUntracked() {
@@ -152,5 +189,6 @@ export async function blameAsync(results: readonly LintResult[], cwd: string) {
 
   const count = Math.min(files.size, os.availableParallelism?.() ?? 4, 10);
   await Promise.all(Array.from({ length: count }, worker));
-  return files;
+  save?.();
+  return { files, abbrev, blankBoundary };
 }

@@ -58,8 +58,11 @@ test('batches ranges by path and preserves message order, duplicates and missing
     { filePath, messages: [message(2)] },
   ];
   const report = stripVTControlCharacters(format(results));
-  assert.equal(git.mock.callCount(), 1);
-  const [command, args] = git.mock.calls[0].arguments;
+  const calls = git.mock.calls.filter((call) =>
+    call.arguments[1].includes('blame'),
+  );
+  assert.equal(calls.length, 1);
+  const [command, args] = calls[0].arguments;
   assert.equal(command, 'git');
   assert.ok(args.includes('--incremental'));
   assert.deepEqual(args.slice(-6), ['-L', '1,2', '-L', '7,7', '--', filePath]);
@@ -151,6 +154,7 @@ test('matches complete email addresses literally and combines both filters', (t)
 
 test('splits long argument lists and retains the last sparse diagnostic', (t) => {
   const git = t.mock.method(childProcess, 'execFileSync', (_, args) => {
+    if (!args.includes('blame')) return '';
     const ranges = args.slice(args.indexOf('-L'), -2);
     return ranges
       .filter((arg) => arg !== '-L')
@@ -167,7 +171,10 @@ test('splits long argument lists and retains the last sparse diagnostic', (t) =>
   const report = stripVTControlCharacters(
     format([{ filePath: 'big.js', messages }]),
   );
-  assert.ok(git.mock.callCount() > 1 && git.mock.callCount() <= 5);
+  const calls = git.mock.calls.filter((call) =>
+    call.arguments[1].includes('blame'),
+  );
+  assert.ok(calls.length > 1 && calls.length <= 5);
   assert.equal(report.match(/no-debugger/g).length, messages.length);
   assert.match(report, /8199:2/);
 });
@@ -308,7 +315,7 @@ test('shares one untracked file check and preserves errors in the same batch', a
     filePath,
     messages: [message(1)],
   }));
-  const uncached = format;
+  const uncached = format.withConfig({ cache: false });
   const trace = join(cwd, '.git', 'git-trace');
   const previous = process.env.GIT_TRACE2_EVENT;
   process.env.GIT_TRACE2_EVENT = trace;

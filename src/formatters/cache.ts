@@ -1,0 +1,149 @@
+import { resolve } from 'node:path';
+import type { Attribution, Blame } from './blame.js';
+import type { Config } from './git-log.js';
+import type { Entries, Range, Snapshot } from './cache-store.js';
+import { cacheFile, readCache, writeCache } from './cache-store.js';
+import { pathBatches } from './git.js';
+import { contextKey, keyFor, worktree } from './repository.js';
+
+export const defaultLocation = 'node_modules/.cache/eslint-formatter-git-log';
+
+interface Plan {
+  root: string;
+  path: string;
+  keys: Map<string, string>;
+  previous?: Snapshot;
+  statusArgs: string[];
+}
+
+export function planCache(
+  files: Blame,
+  cwd: string,
+  config: Config,
+): Plan | undefined {
+  if (config.cache === false || !files.size) return;
+  const root = worktree(cwd);
+  if (!root) return;
+  const path = cacheFile(resolve(cwd, config.cacheLocation ?? defaultLocation));
+  const keys = new Map<string, string>();
+  for (const name of files.keys()) {
+    const key = keyFor(root, resolve(cwd, name));
+    if (key === '..' || key.startsWith('../')) return;
+    keys.set(name, key);
+  }
+  // For very large reports ask for all tracked changes instead of spawning
+  // multiple status processes. The untracked fallback still handles new files.
+  const paths = pathBatches(files.keys()).next().value;
+  const args =
+    paths && paths.length === files.size
+      ? ['--untracked-files=all', '--', ...paths]
+      : ['--untracked-files=no'];
+  const statusArgs = [
+    '--no-optional-locks',
+    '--literal-pathspecs',
+    'status',
+    '--porcelain=v2',
+    '--branch',
+    '--no-ahead-behind',
+    '--no-renames',
+    '-z',
+    ...args,
+  ];
+  return { root, path, keys, previous: readCache(path), statusArgs };
+}
+
+function status(output: string) {
+  let head;
+  const dirty = new Set<string>(),
+    untracked = new Set<string>();
+  for (const row of output.split('\0')) {
+    if (row.startsWith('# branch.oid ')) head = row.slice(13);
+    else if (!row || row.startsWith('# ')) continue;
+    else if (row.startsWith('? ')) untracked.add(row.slice(2));
+    else if (row.startsWith('1 ')) dirty.add(row.split(' ').slice(8).join(' '));
+    else return; // Unmerged entries or a status format we don't understand.
+  }
+  if (!head || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return;
+  return { head, dirty, untracked };
+}
+
+// Merge sorted ranges without expanding the cache into individual lines.
+function mergeRanges(
+  previous: Range[],
+  lines: Map<number, Attribution | undefined>,
+) {
+  const ranges: Range[] = [];
+  let index = 0;
+  function append([start, end, info]: Range) {
+    const last = ranges[ranges.length - 1];
+    if (last && last[1] + 1 === start && last[2].commit === info.commit)
+      last[1] = end;
+    else ranges.push([start, end, info]);
+  }
+  for (const [number, info] of [...lines].sort(([a], [b]) => a - b)) {
+    if (!info || /^0+$/.test(info.commit)) return;
+    while (index < previous.length && previous[index][1] < number)
+      append(previous[index++]);
+    if (index === previous.length || previous[index][0] > number)
+      append([number, number, info]);
+  }
+  while (index < previous.length) append(previous[index++]);
+  return ranges;
+}
+
+// Restore only the lines requested by this report. A new diagnostic may be
+// inside an otherwise unchanged file. Leave its attribution for Git to fill.
+export function restore(
+  plan: Plan | undefined,
+  output: string,
+  config: string,
+  files: Blame,
+) {
+  if (!plan) return;
+  const state = status(output);
+  if (!state) return;
+  const { head, dirty, untracked } = state;
+  const { keys, root, previous, path } = plan;
+  const context = contextKey(root, config);
+  const entries: Entries =
+    previous?.head === head && previous.context === context
+      ? new Map(previous.entries)
+      : new Map();
+  const missing = new Map<string, string>();
+  for (const [name, key] of keys) {
+    if (dirty.has(key)) continue;
+    if (untracked.has(key)) {
+      files.set(name, null);
+      continue;
+    }
+    const lines = files.get(name);
+    if (!lines) continue;
+    const ranges = entries.get(key);
+    if (ranges) {
+      let index = 0;
+      for (const number of [...lines.keys()].sort((a, b) => a - b)) {
+        while (index < ranges.length && ranges[index][1] < number) index++;
+        if (index === ranges.length) break;
+        const [start, , info] = ranges[index];
+        if (start <= number) lines.set(number, info);
+      }
+    }
+    if (!ranges || [...lines.values()].includes(undefined))
+      missing.set(name, key);
+  }
+  if (!context || !missing.size) return;
+
+  return () => {
+    let updated = false;
+    for (const [name, key] of missing) {
+      const lines = files.get(name);
+      if (!lines) continue;
+      const ranges = mergeRanges(entries.get(key) ?? [], lines);
+      if (!ranges) continue;
+      entries.delete(key);
+      entries.set(key, ranges);
+      updated = true;
+    }
+    if (updated) writeCache(path, { head, context, entries });
+  };
+}
