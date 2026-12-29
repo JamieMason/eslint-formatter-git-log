@@ -1,3 +1,35 @@
+# Changelog
+
+## [1.0.0](https://github.com/JamieMason/eslint-formatter-git-log/compare/0.6.4...1.0.0) (2026-12-29)
+
+### ⚠ BREAKING CHANGES
+
+* **format:** ESLint 8.4.0 or later is required because the formatter returns a Promise when passed ESLint’s context. Calls with results alone still return a string.
+* **npm:** The formatter is ESM only. Use a default import and ESLint 8.23.0 or later with flat config. The ESLint.loadFormatter() API needs ESLint 9.0.0 or later.
+
+### Features
+
+* **format:** add exact author email matching ([a38f0b0](https://github.com/JamieMason/eslint-formatter-git-log/commit/a38f0b03dabccf877e3b04bc547aa3b42db9454e))
+* **format:** cache git blame across reports ([d20d161](https://github.com/JamieMason/eslint-formatter-git-log/commit/d20d1612948434fdebd29cdb9d6c86b11a7f18ba))
+* **npm:** add typescript declarations for the formatter ([6c1f722](https://github.com/JamieMason/eslint-formatter-git-log/commit/6c1f7222038d07934d504b070b22f031df360b39))
+* **npm:** switch the formatter to native esm ([6b13901](https://github.com/JamieMason/eslint-formatter-git-log/commit/6b139011c92781bfc57875ea0ea828db5cd5d62c))
+
+### Bug Fixes
+
+* **format:** attribute the source text eslint checked ([7bbe551](https://github.com/JamieMason/eslint-formatter-git-log/commit/7bbe551c388537cdfef54adc06a5b0e57617390e))
+* **format:** report diagnostics for untracked files ([be42fbf](https://github.com/JamieMason/eslint-formatter-git-log/commit/be42fbfc3a37aa72c499d1eff145eb5865791bfe))
+* **format:** validate files before reusing cached blame ([85f29df](https://github.com/JamieMason/eslint-formatter-git-log/commit/85f29dfa7290adc50a74c66b8f4fd9ceca4bfd6f))
+
+### Performance Improvements
+
+* **format:** adapt blame concurrency and overlap status checks ([65a9783](https://github.com/JamieMason/eslint-formatter-git-log/commit/65a9783c556df5cdb5b33424f25e3aa4b1d0f1f3))
+* **format:** batch checks for untracked files ([d3c2d5e](https://github.com/JamieMason/eslint-formatter-git-log/commit/d3c2d5ec75d3ab9f2a0b5becb3d4713d39d28775))
+* **format:** batch git blame by file and run lookups in parallel ([0c2754d](https://github.com/JamieMason/eslint-formatter-git-log/commit/0c2754db35fa622ca3650f7dce1c9aa717380df9))
+* **format:** reuse cached blame across linear commits ([f71a28a](https://github.com/JamieMason/eslint-formatter-git-log/commit/f71a28a5692fcb4a0a947753c3cc2c9c4b60a356))
+* **format:** run blame for edited files alongside git status ([81f983f](https://github.com/JamieMason/eslint-formatter-git-log/commit/81f983f8f7fb16636188e49a256a9f67abe3a3d7))
+* **format:** run cold blame alongside cache checks ([1c983e9](https://github.com/JamieMason/eslint-formatter-git-log/commit/1c983e91f691cb329c6f87c9515181d81a6a7ebb))
+* **format:** use incremental git blame output ([c50bbdf](https://github.com/JamieMason/eslint-formatter-git-log/commit/c50bbdf50aa85efbb3a48d4ab8a1158339deccf3))
+
 ## [0.6.4](https://github.com/JamieMason/eslint-formatter-git-log/compare/0.5.4...0.6.4) (2022-05-02)
 
 
@@ -69,6 +101,3 @@
 ### Features
 
 * **format:** include git author, date, and hash ([3aea523](https://github.com/JamieMason/eslint-formatter-git-log/commit/3aea523e7a910e4d9989e75422a7589e1f486672))
-
-
-
