@@ -16,3 +16,6 @@ version installed in your project.
 - [@types/node](https://www.npmjs.com/package/@types/node) provides Node.js
   type definitions.
 - [Prettier](https://www.npmjs.com/package/prettier) formats the source.
+- [release-it](https://github.com/release-it/release-it) prepares the version,
+  Git tag and GitHub release draft. Its [Conventional Changelog plugin](https://github.com/release-it/conventional-changelog)
+  builds release notes from commit messages.

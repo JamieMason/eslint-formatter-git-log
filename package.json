@@ -9,9 +9,11 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@release-it/conventional-changelog": "12.0.2",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "prettier": "3.10.3",
+    "release-it": "21.3.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0"
   },
@@ -44,15 +46,20 @@
   "peerDependencies": {
     "eslint": ">=8.23.0"
   },
-  "repository": "JamieMason/eslint-formatter-git-log",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JamieMason/eslint-formatter-git-log.git"
+  },
   "scripts": {
     "benchmark": "pnpm run build && node benchmark.mjs",
-    "build": "rm -rf ./dist && tsc --project .",
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\" && tsc --project .",
     "format": "pnpm run format:lint && pnpm run format:source",
     "format:lint": "pnpm run lint --fix",
     "format:source": "prettier --write .",
     "lint": "eslint .",
     "prepack": "pnpm run build",
+    "release": "release-it",
+    "release:preview": "release-it --dry-run --ci --no-github --no-git.requireBranch --no-git.requireUpstream",
     "test": "pnpm run build && pnpm run test:types && node --test",
     "test:types": "tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --module NodeNext type-tests/formatter.ts"
   }
