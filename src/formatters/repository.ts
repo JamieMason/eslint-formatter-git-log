@@ -45,7 +45,8 @@ export async function getSettings(cwd: string) {
 }
 
 // Git reports porcelain paths relative to the worktree root, even from a
-// subdirectory. Leave unusual Git layouts to Git itself on a cache miss.
+// subdirectory. null means no repository. undefined leaves custom Git
+// layouts to Git and disables the file cache.
 export function worktree(cwd: string) {
   if (
     process.env.GIT_DIR ||
@@ -58,7 +59,7 @@ export function worktree(cwd: string) {
   let root = resolve(cwd);
   while (!existsSync(join(root, '.git'))) {
     const parent = dirname(root);
-    if (parent === root) return;
+    if (parent === root) return null;
     root = parent;
   }
   return root;

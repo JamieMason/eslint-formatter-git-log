@@ -1,9 +1,11 @@
+import { statSync } from 'node:fs';
 import os from 'node:os';
 import { resolve } from 'node:path';
 import { git, gitSync, pathBatches } from './git.js';
 import type { Config, LintResult } from './git-log.js';
 import { planCache, restore, validate, lookupOrder } from './cache.js';
 import { settingsSync, getSettings } from './repository.js';
+import { collectLines, type Blame, type File } from './inputs.js';
 
 const blame = ['blame', '--incremental'];
 
@@ -17,75 +19,105 @@ export interface Attribution {
   email: string;
 }
 
-type Lines = Map<number, Attribution | undefined>;
-// Only files confirmed as untracked by Git have a null entry.
-export type Blame = Map<string, Lines | null>;
-
 export interface Report {
-  files: Blame;
+  byResult: Map<LintResult, File>;
   abbrev: number;
   blankBoundary: boolean;
 }
 
-function collectLines(results: readonly LintResult[]): Blame {
-  const files: Blame = new Map();
-  for (const { filePath, messages } of results) {
-    if (!messages.length) continue;
-    let lines = files.get(filePath);
-    if (!lines) {
-      lines = new Map();
-      files.set(filePath, lines);
-    }
-    for (const { line } of messages) lines.set(line || 1, undefined);
-  }
-  return files;
+function* commands(
+  files: Blame,
+  names: Iterable<string>,
+  buffers: File[] = [],
+) {
+  for (const file of buffers) yield* rangesFor(file);
+  for (const name of names) yield* rangesFor(files.get(name)!);
 }
 
-function* commands(files: Blame, names: Iterable<string> = files.keys()) {
-  for (const filePath of names) {
-    const lines = files.get(filePath);
-    if (!lines) continue;
-    const sorted = [...lines.keys()]
-      .filter((line) => lines.get(line) === undefined)
-      .sort((a, b) => a - b);
-    let ranges: string[] = [];
-    for (let i = 0; i < sorted.length; i++) {
-      const start = sorted[i];
-      while (sorted[i + 1] === sorted[i] + 1) i++;
-      ranges.push('-L', `${start},${sorted[i]}`);
-      if (ranges.length === maxRanges * 2 || i === sorted.length - 1) {
-        yield { filePath, lines, args: [...blame, ...ranges, '--', filePath] };
-        if (files.get(filePath) === null) break;
-        ranges = [];
+function* rangesFor(file: File) {
+  if (file.status) return;
+  const { filePath, lines, input } = file;
+  const sorted = [...lines.keys()]
+    .filter((line) => lines.get(line) === undefined)
+    .sort((a, b) => a - b);
+  let ranges: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const start = sorted[i];
+    while (sorted[i + 1] === sorted[i] + 1) i++;
+    ranges.push('-L', `${start},${sorted[i]}`);
+    if (ranges.length === maxRanges * 2 || i === sorted.length - 1) {
+      const source = input === undefined ? [] : ['--contents', '-'];
+      yield { file, args: [...blame, ...source, ...ranges, '--', filePath] };
+      if (file.status) break;
+      ranges = [];
+    }
+  }
+}
+
+// A missing path, a bad line number and an untracked file can all cause
+// Git to return status 128. Keep unexpected failures visible.
+function checkFailure(error: unknown, file: File, cwd: string) {
+  const { status, code } = error as { status?: number; code?: number };
+  if (status !== 128 && code !== 128) throw error;
+  if (
+    file.input === undefined &&
+    statSync(resolve(cwd, file.filePath), { throwIfNoEntry: false })?.size === 0
+  ) {
+    file.lines.clear();
+    return true;
+  }
+  return false;
+}
+
+const listFiles = [
+  '--literal-pathspecs',
+  'ls-files',
+  '--others',
+  '--cached',
+  '-t',
+  '-z',
+  '--',
+];
+const branch = [
+  '--no-optional-locks',
+  '--literal-pathspecs',
+  'status',
+  '--porcelain=v2',
+  '--branch',
+  '--no-ahead-behind',
+  '--untracked-files=no',
+  '-z',
+  '--',
+];
+
+// Git cannot run blame before the first commit. In that case an index
+// entry is uncommitted, while a path outside the index is still untracked.
+function fallback(files: Blame, buffers: File[], cwd: string, status: string) {
+  const initial = status.startsWith('# branch.oid (initial)');
+  const paths = new Map<string, File[]>();
+  for (const file of [...files.values(), ...buffers]) {
+    const path = resolve(cwd, file.filePath);
+    const group = paths.get(path);
+    if (group) group.push(file);
+    else paths.set(path, [file]);
+  }
+  function mark(output: string) {
+    for (const row of output.split('\0')) {
+      if (!row) continue;
+      const group = paths.get(resolve(cwd, row.slice(2)));
+      if (!group) continue;
+      for (const file of group) {
+        if (row[0] === '?') file.status = 'untracked';
+        else if (initial && row[0] === 'H') file.status = 'uncommitted';
       }
     }
   }
-}
-
-// Only pay for this fallback if blame fails. A missing path, a bad line
-// number and an untracked file can all cause Git to return status 128.
-function checkFailure(error: unknown) {
-  const { status, code } = error as { status?: number; code?: number };
-  if (status !== 128 && code !== 128) throw error;
-}
-
-const others = ['--literal-pathspecs', 'ls-files', '--others', '-z', '--'];
-
-function markUntracked(files: Blame, cwd: string, output: string) {
-  const paths = new Set(
-    output
-      .split('\0')
-      .filter(Boolean)
-      .map((path) => resolve(cwd, path)),
-  );
-  for (const filePath of files.keys()) {
-    if (paths.has(resolve(cwd, filePath))) files.set(filePath, null);
-  }
+  return { batches: pathBatches(paths.keys()), mark };
 }
 
 // Incremental blame emits ranges out of order, with metadata only on the
 // first occurrence of each commit. The final filename ends every record.
-function parse(output: string, lines: Lines) {
+function parse(output: string, lines: File['lines']) {
   const commits = new Map<string, Attribution>();
   const rows = output.split('\n');
   for (let i = 0; i < rows.length && rows[i]; i++) {
@@ -108,6 +140,8 @@ function parse(output: string, lines: Lines) {
         !Number.isSafeInteger(timestamp)
       )
         throw new Error('Missing Git blame metadata for ' + commit);
+      if (/^0+$/.test(commit) && email === 'external.file')
+        email = 'not.committed.yet';
       info = { commit, email, timestamp, boundary };
       commits.set(commit, info);
     }
@@ -120,11 +154,11 @@ export function blameSync(
   results: readonly LintResult[],
   config: Config,
 ): Report {
-  const files = collectLines(results);
   const cwd = process.cwd();
-  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
+  const { files, buffers, byResult, root } = collectLines(results, cwd);
+  if (!byResult.size) return { byResult, abbrev: 7, blankBoundary: false };
   const { abbrev, blankBoundary, config: raw } = settingsSync(cwd);
-  const plan = planCache(files, cwd, config);
+  const plan = planCache(files, cwd, config, root);
   let status = '';
   if (plan) {
     try {
@@ -144,25 +178,31 @@ export function blameSync(
   }
   const save = restore(state, history, files);
   let checked = false;
-  for (const { filePath, args, lines } of commands(files)) {
+  for (const { file, args } of commands(files, files.keys(), buffers)) {
     try {
-      parse(gitSync(args, cwd), lines);
+      parse(gitSync(args, cwd, file.input), file.lines);
     } catch (error) {
-      checkFailure(error);
+      if (checkFailure(error, file, cwd)) continue;
       if (!checked) {
         try {
-          for (const batch of pathBatches(files.keys()))
-            markUntracked(files, cwd, gitSync([...others, ...batch], cwd));
+          const { batches, mark } = fallback(
+            files,
+            buffers,
+            cwd,
+            status || gitSync([...branch, file.filePath], cwd),
+          );
+          for (const batch of batches)
+            mark(gitSync([...listFiles, ...batch], cwd));
         } catch {
           throw error;
         }
         checked = true;
       }
-      if (files.get(filePath) !== null) throw error;
+      if (!file.status) throw error;
     }
   }
   save?.();
-  return { files, abbrev, blankBoundary };
+  return { byResult, abbrev, blankBoundary };
 }
 
 async function prepare(
@@ -179,7 +219,7 @@ async function prepare(
     ? await git(state.history, cwd).catch(() => '')
     : '';
   const save = restore(state, history, files);
-  return { abbrev, blankBoundary, save };
+  return { abbrev, blankBoundary, save, status };
 }
 
 function workerLimit(files: number) {
@@ -194,30 +234,35 @@ export async function blameAsync(
   cwd: string,
   config: Config,
 ): Promise<Report> {
-  const files = collectLines(results);
-  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
-  const plan = planCache(files, cwd, config);
+  const { files, buffers, byResult, root } = collectLines(results, cwd);
+  if (!byResult.size) return { byResult, abbrev: 7, blankBoundary: false };
+  const plan = planCache(files, cwd, config, root);
   const ready = prepare(files, cwd, plan);
-  const count = workerLimit(files.size);
+  const count = workerLimit(files.size + buffers.length);
   const { early, pending } = lookupOrder(plan, files);
-  const immediate = commands(files, early);
+  const immediate = commands(files, early, buffers);
   const deferred = commands(files, pending);
   let checked: Promise<void> | undefined;
-  async function checkUntracked() {
-    for (const batch of pathBatches(files.keys()))
-      markUntracked(files, cwd, await git([...others, ...batch], cwd));
+  async function checkFiles(file: File, status: string) {
+    const { batches, mark } = fallback(
+      files,
+      buffers,
+      cwd,
+      status || (await git([...branch, file.filePath], cwd)),
+    );
+    for (const batch of batches) mark(await git([...listFiles, ...batch], cwd));
   }
   async function processQueue(queue: ReturnType<typeof commands>) {
-    for (const { filePath, args, lines } of queue) {
+    for (const { file, args } of queue) {
       try {
-        parse(await git(args, cwd), lines);
+        parse(await git(args, cwd, file.input), file.lines);
       } catch (error) {
-        checkFailure(error);
-        await ready;
-        if (files.get(filePath) === null) continue;
-        if (!checked) checked = checkUntracked().catch(() => {});
+        if (checkFailure(error, file, cwd)) continue;
+        const { status } = await ready;
+        if (file.status) continue;
+        if (!checked) checked = checkFiles(file, status).catch(() => {});
         await checked;
-        if (files.get(filePath) !== null) throw error;
+        if (!file.status) throw error;
       }
     }
   }
@@ -234,5 +279,5 @@ export async function blameAsync(
     ...Array.from({ length: count }, worker),
   ]);
   save?.();
-  return { files, abbrev, blankBoundary };
+  return { byResult, abbrev, blankBoundary };
 }

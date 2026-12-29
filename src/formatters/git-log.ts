@@ -8,6 +8,8 @@ import { relativeDate } from './relative-date.js';
 // Only require the fields we use. Older ESLint releases ship without types.
 export interface LintResult {
   filePath: string;
+  source?: string | undefined;
+  output?: string | undefined;
   messages: readonly {
     line?: number | undefined;
     column?: number | undefined;
@@ -77,11 +79,11 @@ export interface Config {
 
 function render(
   results: readonly LintResult[],
-  { files, abbrev, blankBoundary }: Report,
+  { byResult, abbrev, blankBoundary }: Report,
   config: Config,
   color?: boolean,
 ) {
-  if (!files.size) return '';
+  if (!results.some(({ messages }) => messages.length)) return '';
   const {
     gutter = defaultConfig.gutter,
     locationColumnWidth = defaultConfig.locationColumnWidth,
@@ -100,16 +102,16 @@ function render(
   const now = Math.floor(Date.now() / 1000);
   let output = '';
 
-  for (const { filePath, messages } of results) {
-    const lines = files.get(filePath);
-    if (lines === undefined) continue;
+  for (const result of results) {
+    const { filePath, messages } = result;
+    const file = byResult.get(result);
     let showPath = true;
     let lastCommit: string | undefined;
     let footer = '';
     for (const { line, column, ruleId, severity, message } of messages) {
       const lineNumber = line || 1;
-      const info = lines && lines.get(lineNumber);
-      if (info === undefined) {
+      const info = file?.lines.get(lineNumber);
+      if (!info && !file?.status && file?.lines.has(lineNumber)) {
         throw new Error(`Missing Git blame for ${filePath}:${lineNumber}`);
       }
       if (config.email !== undefined && info?.email !== config.email) continue;
@@ -130,7 +132,8 @@ function render(
       const rule = ruleId ? style.rule(ruleId) : '';
       output += `${indent}${style.location(location)}${gutter}${status}${gutter}${message}${gutter}${rule}\n`;
       if (!info) {
-        output += `${footIndent}${style.commit('untracked')}\n`;
+        if (file?.status)
+          output += `${footIndent}${style.commit(file.status)}\n`;
         continue;
       }
       const { commit, timestamp, email, boundary } = info;

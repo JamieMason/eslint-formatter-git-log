@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Attribution, Blame } from './blame.js';
+import type { Attribution } from './blame.js';
+import type { Blame } from './inputs.js';
 import type { Config } from './git-log.js';
 import type { Entries, Range, Snapshot } from './cache-store.js';
 import { cacheFile, readCache, writeCache, fileStamp } from './cache-store.js';
 import { pathBatches } from './git.js';
 import { historyArgs, retainedEntries } from './history.js';
-import { contextKey, keyFor, worktree } from './repository.js';
+import { contextKey, keyFor } from './repository.js';
 
 export const defaultLocation = 'node_modules/.cache/eslint-formatter-git-log';
 
@@ -24,15 +25,13 @@ export function planCache(
   files: Blame,
   cwd: string,
   config: Config,
+  root: string | undefined | null,
 ): Plan | undefined {
-  if (config.cache === false || !files.size) return;
-  const root = worktree(cwd);
-  if (!root) return;
+  if (config.cache === false || !files.size || !root) return;
   const path = cacheFile(resolve(cwd, config.cacheLocation ?? defaultLocation));
   const keys = new Map<string, string>();
   for (const name of files.keys()) {
     const key = keyFor(root, resolve(cwd, name));
-    if (key === '..' || key.startsWith('../')) return;
     keys.set(name, key);
   }
   // For very large reports ask for all tracked changes instead of spawning
@@ -205,12 +204,12 @@ export function restore(
   const missing = new Map<string, Identity & { key: string }>();
   for (const [name, key] of keys) {
     if (dirty.has(key)) continue;
+    const file = files.get(name)!;
     if (untracked.has(key)) {
-      files.set(name, null);
+      file.status = 'untracked';
       continue;
     }
-    const lines = files.get(name);
-    if (!lines) continue;
+    const { lines } = file;
     if (!context) continue;
     const entry = entries.get(key);
     const current =
@@ -248,8 +247,9 @@ export function restore(
     )
       entries = new Map(latest.entries);
     for (const [name, { key, stamp, digest }] of missing) {
-      const lines = files.get(name);
-      if (!lines) continue;
+      const file = files.get(name);
+      if (!file || file.status || !file.lines.size) continue;
+      const { lines } = file;
       if (
         identity(resolve(state.root, key), { stamp, digest })?.stamp !== stamp
       )

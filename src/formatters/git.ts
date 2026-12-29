@@ -4,16 +4,22 @@ import { promisify } from 'node:util';
 const run = promisify(childProcess.execFile);
 const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } as const;
 
-export function gitSync(args: string[], cwd: string) {
+export function gitSync(args: string[], cwd: string, input?: string) {
   return childProcess.execFileSync('git', args, {
     ...options,
     cwd,
+    input,
     stdio: 'pipe',
   });
 }
 
-export async function git(args: string[], cwd: string) {
-  return (await run('git', args, { ...options, cwd })).stdout;
+export async function git(args: string[], cwd: string, input?: string) {
+  const command = run('git', args, { ...options, cwd });
+  if (input !== undefined) {
+    // Git can reject a path before reading stdin. Report the command's error.
+    command.child.stdin?.on('error', () => {}).end(input);
+  }
+  return (await command).stdout;
 }
 
 // Leave room for Git's flags, quoting and the environment.

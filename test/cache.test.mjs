@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import format from 'eslint-formatter-git-log';
+import { original, repository } from '../test-support/repository.mjs';
 
 function checkout(t) {
   const now = Date.now();
@@ -334,4 +335,71 @@ test('concurrent reports in one process keep each other’s ranges', async (t) =
     warm.report,
     await format.withConfig({ cache: false })(results, ctx),
   );
+});
+
+test('different buffers for the same path neither read nor replace its disk attribution', async (t) => {
+  const { cwd } = repository(t);
+  const ctx = context(cwd);
+  const disk = { ...file('app.js', 1, 2), source: original };
+  const baseline = await format([disk], ctx);
+  const path = join(cwd, format.defaultConfig.cacheLocation, 'blame.json');
+  const saved = readFileSync(path, 'utf8');
+  const source = 'debugger; // unsaved\n' + original;
+  const input = [
+    { ...file('app.js', 1, 2, 3), source },
+    disk,
+    { ...file('app.js', 1), source, output: 'console.log("Ready");\n' },
+  ];
+  const { blame, report } = await trace(cwd, () => format(input, ctx));
+  assert.equal(blame.length, 2);
+  assert.ok(
+    blame.every((args) => args.includes('--contents') && args.includes('-')),
+  );
+  const authors = (text) => [...text.matchAll(/<([^>]+)>/g)].map((m) => m[1]);
+  assert.deepEqual(authors(report), [
+    'not.committed.yet',
+    'alex@example.org',
+    'sam@example.org',
+    'alex@example.org',
+    'sam@example.org',
+    'sam@example.org',
+  ]);
+  const previous = process.cwd();
+  try {
+    process.chdir(cwd);
+    const sync = stripVTControlCharacters(format(input));
+    assert.deepEqual(authors(sync), authors(report));
+  } finally {
+    process.chdir(previous);
+  }
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  const warm = await trace(cwd, () => format([disk], ctx));
+  assert.equal(warm.blame.length, 0);
+  assert.equal(warm.report, baseline);
+});
+
+test('an empty file and a diagnostic after the final newline have no invented author', async (t) => {
+  const { cwd } = repository(t);
+  const input = [
+    file('empty.js', 1),
+    { ...file('app.js', 3, 1), source: original },
+    file('<text>', 1),
+  ];
+  const report = await format(input, context(cwd));
+  assert.equal(report.match(/Private diagnostic/g).length, 4);
+  assert.deepEqual(report.match(/<[^>]+@[^>]+>/g), ['<alex@example.org>']);
+  const filtered = await format.withConfig({ emailRegExp: /.*/ })(
+    input,
+    context(cwd),
+  );
+  assert.equal(filtered.match(/Private diagnostic/g).length, 1);
+  assert.doesNotMatch(filtered, /empty.js|<text>|3:1/);
+});
+
+test('Git can reject a large unsaved buffer before reading stdin', async (t) => {
+  const { cwd } = repository(t);
+  writeFileSync(join(cwd, 'new.js'), 'debugger;\n');
+  const result = { ...file('new.js', 1), source: 'x'.repeat(1024 * 1024) };
+  const report = await format([result], context(cwd));
+  assert.match(report, /untracked/);
 });
