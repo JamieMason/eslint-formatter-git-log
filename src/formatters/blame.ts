@@ -2,7 +2,7 @@ import os from 'node:os';
 import { resolve } from 'node:path';
 import { git, gitSync, pathBatches } from './git.js';
 import type { Config, LintResult } from './git-log.js';
-import { planCache, restore } from './cache.js';
+import { planCache, restore, validate } from './cache.js';
 import { settingsSync, getSettings } from './repository.js';
 
 const blame = ['blame', '--incremental'];
@@ -132,7 +132,16 @@ export function blameSync(
       /* Blame handles Git errors. */
     }
   }
-  const save = restore(plan, status, raw, files);
+  const state = validate(plan, status, raw);
+  let history = '';
+  if (state?.history) {
+    try {
+      history = gitSync(state.history, cwd);
+    } catch {
+      /* Unknown history. */
+    }
+  }
+  const save = restore(state, history, files);
   let checked = false;
   for (const { filePath, args, lines } of commands(files)) {
     try {
@@ -167,7 +176,11 @@ export async function blameAsync(
     getSettings(cwd),
     plan ? git(plan.statusArgs, cwd).catch(() => '') : '',
   ]);
-  const save = restore(plan, status, raw, files);
+  const state = validate(plan, status, raw);
+  const history = state?.history
+    ? await git(state.history, cwd).catch(() => '')
+    : '';
+  const save = restore(state, history, files);
   const queue = commands(files);
   let checked: Promise<void> | undefined;
   async function checkUntracked() {

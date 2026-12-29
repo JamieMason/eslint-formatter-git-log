@@ -4,6 +4,7 @@ import type { Config } from './git-log.js';
 import type { Entries, Range, Snapshot } from './cache-store.js';
 import { cacheFile, readCache, writeCache } from './cache-store.js';
 import { pathBatches } from './git.js';
+import { historyArgs, retainedEntries } from './history.js';
 import { contextKey, keyFor, worktree } from './repository.js';
 
 export const defaultLocation = 'node_modules/.cache/eslint-formatter-git-log';
@@ -91,24 +92,47 @@ function mergeRanges(
   return ranges;
 }
 
-// Restore only the lines requested by this report. A new diagnostic may be
-// inside an otherwise unchanged file. Leave its attribution for Git to fill.
-export function restore(
+export function validate(
   plan: Plan | undefined,
   output: string,
   config: string,
-  files: Blame,
 ) {
   if (!plan) return;
   const state = status(output);
   if (!state) return;
-  const { head, dirty, untracked } = state;
-  const { keys, root, previous, path } = plan;
-  const context = contextKey(root, config);
-  const entries: Entries =
-    previous?.head === head && previous.context === context
-      ? new Map(previous.entries)
-      : new Map();
+  const context = contextKey(plan.root, config);
+  const previous =
+    plan.previous?.context === context ? plan.previous : undefined;
+  const history =
+    previous && previous.head !== state.head
+      ? historyArgs(previous, state.head)
+      : undefined;
+  return {
+    ...state,
+    context,
+    previous,
+    history,
+    keys: plan.keys,
+    path: plan.path,
+  };
+}
+
+// Restore only the lines requested by this report. A new diagnostic may be
+// inside an otherwise unchanged file. Leave its attribution for Git to fill.
+export function restore(
+  state: ReturnType<typeof validate>,
+  history: string,
+  files: Blame,
+) {
+  if (!state) return;
+  const { head, dirty, untracked, keys, previous, path, context } = state;
+  let entries: Entries = new Map();
+  if (previous)
+    entries =
+      previous.head === head
+        ? new Map(previous.entries)
+        : retainedEntries(previous, history);
+  const advanced = previous && previous.head !== head && entries.size > 0;
   const missing = new Map<string, string>();
   for (const [name, key] of keys) {
     if (dirty.has(key)) continue;
@@ -131,10 +155,10 @@ export function restore(
     if (!ranges || [...lines.values()].includes(undefined))
       missing.set(name, key);
   }
-  if (!context || !missing.size) return;
+  if (!context || (!missing.size && !advanced)) return;
 
   return () => {
-    let updated = false;
+    let updated = Boolean(advanced);
     for (const [name, key] of missing) {
       const lines = files.get(name);
       if (!lines) continue;
