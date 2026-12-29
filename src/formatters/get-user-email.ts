@@ -1,16 +1,19 @@
-import chalk from 'chalk';
-import { execSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
+import colors from 'picocolors';
 
 export const getUserEmail = () => {
   try {
-    const mailmap = execSync(
-      'echo "<$(git config user.email)>" | git check-mailmap --stdin',
-      { encoding: 'utf8', stdio: ['pipe', null, null] },
-    );
+    const email = execFileSync('git', ['config', 'user.email'], {
+      encoding: 'utf8',
+    }).trim();
+    const mailmap = execFileSync('git', ['check-mailmap', '--stdin'], {
+      input: `<${email}>\n`,
+      encoding: 'utf8',
+    });
     return (mailmap.match(/<([^>]+)>\s?$/) || [])[1] || '';
   } catch (err) {
     console.error(
-      chalk.red(
+      colors.red(
         `
 ERROR: No Git Committer Email could be found.
 

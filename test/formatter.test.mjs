@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import childProcess, { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import process from 'node:process';
+import { test } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
+import { ESLint } from 'eslint';
+import format from '../dist/index.js';
+
+const message = (line) => ({
+  column: 2,
+  line,
+  message: 'Remove this',
+  ruleId: 'no-debugger',
+  severity: 1,
+});
+
+const blame = [
+  '^1234567 old path.js (<a@example.org> 2 years ago     1) // 30 days ago',
+  'abcdef01 old path.js (<b@example.org> 3 months ago    2) debugger;',
+  'abcdef01 old path.js (<b@example.org> 3 months ago    7) debugger;',
+  '',
+].join('\n');
+
+test('skips files without diagnostics', async (t) => {
+  const git = t.mock.method(childProcess, 'execFileSync');
+  const results = [{ filePath: 'absent.js', messages: [] }];
+  assert.equal(format(results), '');
+  assert.equal(await format(results, { cwd: process.cwd() }), '');
+  assert.equal(git.mock.callCount(), 0);
+});
+
+test('batches ranges by path and preserves message order, duplicates and missing locations', (t) => {
+  const git = t.mock.method(childProcess, 'execFileSync', () => blame);
+  const filePath = 'src/a "$file".js';
+  const fatal = Object.freeze({
+    message: 'Parse error',
+    severity: 2,
+    ruleId: null,
+  });
+  const results = [
+    { filePath, messages: [message(7), fatal, message(7)] },
+    { filePath, messages: [message(2)] },
+  ];
+  const report = stripVTControlCharacters(format(results));
+  assert.equal(git.mock.callCount(), 1);
+  const [command, args] = git.mock.calls[0].arguments;
+  assert.equal(command, 'git');
+  assert.deepEqual(args.slice(-6), ['-L', '1,2', '-L', '7,7', '--', filePath]);
+  const warning = (line) =>
+    `     ${line}:2  warning  Remove this  no-debugger\n` +
+    '          abcdef0 <b@example.org> (3 months ago)\n';
+  assert.equal(
+    report,
+    `\n${filePath}\n` +
+      warning(7) +
+      '     1:1  error  Parse error  \n' +
+      '          ^1234567 <a@example.org> (2 years ago)\n' +
+      warning(7) +
+      `\n${filePath}\n` +
+      warning(2),
+  );
+});
+
+test('keeps full hashes and ignores metadata inside the source', (t) => {
+  const root = '^' + 'a'.repeat(40);
+  const hash = 'b'.repeat(40);
+  t.mock.method(
+    childProcess,
+    'execFileSync',
+    () =>
+      `${root} (<a@example.org> 2 years ago 1) first\n` +
+      `${hash} (<b@example.org> 1 month ago 2) source\u2028` +
+      'deadbee (<fake@example.org> 1 hour ago 2) text\n',
+  );
+  const report = format([
+    { filePath: 'file.js', messages: [message(1), message(2)] },
+  ]);
+  assert.ok(report.includes(root));
+  assert.ok(report.includes(hash));
+  assert.doesNotMatch(report, /fake@example/);
+});
+
+test('filters before printing headings and honours custom styles for every message', (t) => {
+  t.mock.method(childProcess, 'execFileSync', () => blame);
+  let calls = 0;
+  const custom = format.withConfig({
+    emailRegExp: /b@example/g,
+    label: { warning: 'warn' },
+    gutter: '|',
+    locationColumnWidth: 3,
+    style: { commit: (hash) => `${++calls}.${hash}` },
+  });
+  const report = stripVTControlCharacters(
+    custom([
+      { filePath: 'hidden', messages: [message(1)] },
+      { filePath: 'shown', messages: [message(2), message(7)] },
+    ]),
+  );
+  assert.equal(
+    report,
+    '\nshown\n2:2|warn|Remove this|no-debugger\n' +
+      '    1.abcdef0 <b@example.org> (3 months ago)\n' +
+      '7:2|warn|Remove this|no-debugger\n' +
+      '    2.abcdef0 <b@example.org> (3 months ago)\n',
+  );
+  assert.equal(custom.getUserEmail, format.getUserEmail);
+  assert.equal(custom.defaultConfig, format.defaultConfig);
+});
+
+test('splits long argument lists and retains the last sparse diagnostic', (t) => {
+  const git = t.mock.method(childProcess, 'execFileSync', (_, args) => {
+    const ranges = args.slice(args.indexOf('-L'), -2);
+    return ranges
+      .filter((arg) => arg !== '-L')
+      .map(
+        (range) =>
+          `abcdef0 (<b@example.org> 1 day ago ${range.split(',')[0]}) source\n`,
+      )
+      .join('');
+  });
+  const messages = Array.from({ length: 4100 }, (_, i) => message(2 * i + 1));
+  const report = stripVTControlCharacters(
+    format([{ filePath: 'big.js', messages }]),
+  );
+  assert.ok(git.mock.callCount() > 1 && git.mock.callCount() <= 5);
+  assert.equal(report.match(/no-debugger/g).length, messages.length);
+  assert.match(report, /8199:2/);
+});
+
+test('loads fresh blame on each call and propagates Git failures', (t) => {
+  const git = t.mock.method(childProcess, 'execFileSync', () => blame);
+  const results = [{ filePath: 'a.js', messages: [message(1)] }];
+  assert.match(format(results), /a@example/);
+  git.mock.mockImplementation(() => blame.replace('a@example', 'c@example'));
+  assert.match(format(results), /c@example/);
+  git.mock.mockImplementation(() => {
+    throw new Error('Git failed');
+  });
+  assert.throws(() => format(results), /Git failed/);
+});
+
+test('ESLint uses its own working directory, tracks edited files and honours colour flags', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'git-log-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', [
+    'clone',
+    '--quiet',
+    '--shared',
+    '--no-checkout',
+    '.',
+    cwd,
+  ]);
+  const paths = ['a $file.js', 'b.js'];
+  for (const path of paths)
+    writeFileSync(join(cwd, path), 'debugger;\ndebugger;\n');
+  execFileSync('git', ['add', '--', ...paths], { cwd });
+  const eslint = new ESLint({
+    cwd,
+    overrideConfigFile: true,
+    overrideConfig: { rules: { 'no-debugger': 'error' } },
+  });
+  const formatter = await eslint.loadFormatter(resolve('dist/index.js'));
+  const results = await eslint.lintFiles(paths);
+  const plain = await formatter.format(results, { color: false });
+  assert.equal(stripVTControlCharacters(plain), plain);
+  assert.equal(plain.split('<not.committed.yet>').length - 1, 4);
+  assert.ok(
+    plain.includes(paths[0]) &&
+      plain.indexOf(paths[0]) < plain.indexOf(paths[1]),
+  );
+  const coloured = await formatter.format(results, { color: true });
+  assert.ok(coloured.includes('\u001b[31merror'));
+  assert.equal(
+    stripVTControlCharacters(coloured).split('<not.committed.yet>').length - 1,
+    4,
+  );
+  await assert.rejects(
+    format([{ filePath: 'absent.js', messages: [message(1)] }], { cwd }),
+    /git/,
+  );
+
+  execFileSync(
+    'git',
+    ['config', '--local', 'user.email', 'alias@example.org'],
+    { cwd },
+  );
+  writeFileSync(
+    join(cwd, '.mailmap'),
+    '<canonical@example.org> <alias@example.org>\n',
+  );
+  const email = execFileSync(
+    process.execPath,
+    [
+      '-e',
+      'process.stdout.write(require(process.argv[1]).getUserEmail())',
+      resolve('dist/index.js'),
+    ],
+    { cwd, encoding: 'utf8' },
+  );
+  assert.equal(email, 'canonical@example.org');
+});

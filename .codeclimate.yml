@@ -5,4 +5,4 @@ exclude_paths:
 plugins:
   tslint:
     enabled: true
-config: .eslintrc.js
+config: eslint.config.mjs

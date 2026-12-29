@@ -1,13 +1,14 @@
 {
   "compilerOptions": {
-    "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "lib": ["es2017", "es6"],
-    "module": "commonjs",
+    "lib": ["ES2021"],
+    "module": "NodeNext",
+    "types": ["node"],
+    "rootDir": "./src",
     "outDir": "./dist",
     "skipLibCheck": true,
     "strict": true,
-    "target": "es5"
+    "target": "ES2021"
   },
-  "include": ["./package.json", "./src/**/*.ts"]
+  "include": ["./src/**/*.ts"]
 }

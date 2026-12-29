@@ -13,11 +13,15 @@
 - [🕹 Usage](#-usage)
 - [👀 Examples](#-examples)
 - [⚖️ Configuration](#️-configuration)
+- [Development](#development)
 - [🙋🏽‍♂️ Getting Help](#♂️-getting-help)
 - [👀 Other Projects](#-other-projects)
 - [🤓 Author](#-author)
 
 ## 🌩 Installation
+
+Use Node.js 16 or later, ESLint 8.4 or later and Git. Check that your
+[Node.js version supports the ESLint version you install](https://eslint.org/docs/latest/use/getting-started#prerequisites).
 
 ```bash
 npm install --save-dev eslint eslint-formatter-git-log
@@ -32,6 +36,14 @@ option to `git-log` as follows:
 ```bash
 eslint --format git-log './src/**/*.js'
 ```
+
+The formatter groups messages by file and asks Git for the affected lines.
+ESLint runs these lookups in parallel and prints the results in their original
+order. Each report reads the current working tree.
+
+When calling the formatter directly, `gitLogFormatter(results)` returns a
+string. Use `await gitLogFormatter(results, { cwd: process.cwd() })` to run
+lookups in parallel.
 
 ## 👀 Examples
 
@@ -112,8 +124,8 @@ You don't need to provide a value for every configuration item, just the ones
 you want to change.
 
 ```js
-const chalk = require('chalk');
 const gitLogFormatter = require('eslint-formatter-git-log');
+const { style } = gitLogFormatter.defaultConfig;
 
 module.exports = gitLogFormatter.withConfig({
   // If set, only show result when Author Email matches this pattern
@@ -123,31 +135,41 @@ module.exports = gitLogFormatter.withConfig({
   // Translations for plain text used when formatting
   label: {
     error: 'error',
-    warning: 'warning'
+    warning: 'warning',
   },
   // Increase if you have files with 1000s of lines
   locationColumnWidth: 8,
-  // Which methods of https://github.com/chalk/chalk to use when formatting
+  // Each function takes a string and returns the text to print.
   style: {
     // eg. "error"
-    error: chalk.red,
+    error: style.error,
     // eg. "/Users/guybrush/Dev/grogrates/src/index.js"
-    filePath: chalk.underline,
+    filePath: style.filePath,
     // eg. "warning"
-    warning: chalk.yellow,
+    warning: style.warning,
     // eg. "161:12"
-    location: chalk.dim,
+    location: style.location,
     // eg. "no-process-exit"
-    rule: chalk.dim,
+    rule: style.rule,
     // eg. "bda304e570"
-    commit: chalk.magenta,
+    commit: style.commit,
     // eg. "(1 year, 2 months ago)"
-    date: chalk.greenBright,
+    date: style.date,
     // eg. "<guybrush@threepwood.grog>"
-    email: chalk.blueBright,
+    email: style.email,
   },
 });
 ```
+
+## Development
+
+Use Node.js 24 and Yarn Classic for development. Run
+`yarn install --frozen-lockfile`, `yarn lint` and `yarn test`.
+
+Run `yarn benchmark` from the repository root to measure formatting time with
+real Git history. Each case reports the median of seven runs after a warm-up.
+To compare another build on the same checkout, run
+`node benchmark.mjs /path/to/other/dist`.
 
 ## 🙋🏽‍♂️ Getting Help
 
