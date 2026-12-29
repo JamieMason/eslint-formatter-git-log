@@ -63,20 +63,19 @@ function render(
 
   for (const { filePath, messages } of results) {
     const lines = files.get(filePath);
-    if (!lines) continue;
+    if (lines === undefined || (lines === null && filter)) continue;
     let showPath = true;
     let lastCommit: string | undefined;
     let footer = '';
     for (const { line, column, ruleId, severity, message } of messages) {
       const lineNumber = line || 1;
-      const info = lines.get(lineNumber);
-      if (!info) {
+      const info = lines && lines.get(lineNumber);
+      if (info === undefined) {
         throw new Error(`Missing Git blame for ${filePath}:${lineNumber}`);
       }
-      const { commit, date, email } = info;
-      if (filter) {
+      if (filter && info) {
         filter.lastIndex = 0;
-        if (!filter.test(email)) continue;
+        if (!filter.test(info.email)) continue;
       }
 
       if (showPath) {
@@ -90,6 +89,11 @@ function render(
       const status = severity === 1 ? warning : error;
       const rule = ruleId ? style.rule(ruleId) : '';
       output += `${indent}${style.location(location)}${gutter}${status}${gutter}${message}${gutter}${rule}\n`;
+      if (!info) {
+        output += `${footIndent}${style.commit('untracked')}\n`;
+        continue;
+      }
+      const { commit, date, email } = info;
       if (config.style || !commit || commit !== lastCommit) {
         lastCommit = commit;
         footer = `${footIndent}${style.commit(commit)} ${style.email(`<${email}>`)} ${style.date(`(${date})`)}\n`;

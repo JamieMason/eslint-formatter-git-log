@@ -143,7 +143,7 @@ test('loads fresh blame on each call and propagates Git failures', (t) => {
   assert.throws(() => format(results), /Git failed/);
 });
 
-test('ESLint uses its own working directory, tracks edited files and honours colour flags', async (t) => {
+function createRepo(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'git-log-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   execFileSync('git', [
@@ -154,6 +154,54 @@ test('ESLint uses its own working directory, tracks edited files and honours col
     '.',
     cwd,
   ]);
+  return cwd;
+}
+
+test('reports untracked files alongside tracked files without inventing an author', async (t) => {
+  const cwd = createRepo(t);
+  const filePath = 'new [file].js';
+  writeFileSync(join(cwd, filePath), 'debugger;\n');
+  writeFileSync(join(cwd, 'staged.js'), 'debugger;\n');
+  execFileSync('git', ['add', '--', 'staged.js'], { cwd });
+  const results = [
+    { filePath, messages: [message(1), message(1)] },
+    { filePath: 'staged.js', messages: [message(1)] },
+  ];
+  const context = { cwd, color: false };
+  const report = await format(results, context);
+  assert.ok(report.startsWith(`\n${filePath}\n`));
+  assert.equal(report.match(/untracked/g).length, 2);
+  assert.equal(report.match(/no-debugger/g).length, 3);
+  assert.equal(report.split('<not.committed.yet>').length - 1, 1);
+  const filtered = await format.withConfig({ emailRegExp: /.*/ })(
+    results,
+    context,
+  );
+  assert.doesNotMatch(filtered, /untracked|new \[file\]/);
+  assert.match(filtered, /staged\.js/);
+  await assert.rejects(
+    format([{ filePath: 'staged.js', messages: [message(3)] }], context),
+    /git/,
+  );
+
+  const previous = process.cwd();
+  try {
+    process.chdir(cwd);
+    assert.equal(
+      stripVTControlCharacters(format([results[0]])),
+      report.split('\nstaged.js')[0],
+    );
+    assert.throws(
+      () => format([{ filePath: 'absent.js', messages: [message(1)] }]),
+      /git/,
+    );
+  } finally {
+    process.chdir(previous);
+  }
+});
+
+test('ESLint uses its own working directory, tracks edited files and honours colour flags', async (t) => {
+  const cwd = createRepo(t);
   const paths = ['a $file.js', 'b.js'];
   for (const path of paths)
     writeFileSync(join(cwd, path), 'debugger;\ndebugger;\n');

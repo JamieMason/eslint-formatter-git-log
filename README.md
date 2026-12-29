@@ -45,6 +45,9 @@ The formatter groups messages by file and asks Git for the affected lines.
 ESLint runs these lookups in parallel and prints the results in their original
 order. Each report reads the current working tree.
 
+Files Git does not track still appear in the report. They show `untracked`
+in place of commit details. Reports filtered by author omit these files.
+
 The package is ESM only. Use a default import in custom formatters.
 
 ```js
