@@ -1,26 +1,35 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@v3
-        with:
-          node-version-file: .node-version
-          cache: true
-      - run: pnpm install --frozen-lockfile
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-node
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm pack --ignore-scripts
-      - uses: actions/upload-artifact@v7
+      - if: matrix.os == 'ubuntu-latest'
+        run: pnpm pack --ignore-scripts
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
           path: eslint-formatter-git-log-*.tgz
@@ -35,52 +44,23 @@ jobs:
         include:
           - node: '14.17.0'
             eslint: '8.23.0'
+          - node: '16.0.0'
+            eslint: '8.23.0'
           - node: '18.18.0'
             eslint: '9.0.0'
           - node: '26'
             eslint: latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-      - name: Run ESLint with the installed formatter
+      - name: Run ESLint with the installed formatter and both caches
         env:
           ESLINT_VERSION: ${{ matrix.eslint }}
-        run: |
-          root=$PWD
-          git clone --quiet --no-hardlinks . "$RUNNER_TEMP/consumer"
-          cd "$RUNNER_TEMP/consumer"
-          echo '{"private":true,"type":"module"}' > package.json
-          npm install --ignore-scripts --no-audit "eslint@$ESLINT_VERSION" "$root"/eslint-formatter-git-log-*.tgz
-          echo 'export default [{ rules: { "no-debugger": "warn", "no-restricted-syntax": ["warn", "ImportDeclaration"] } }];' > eslint.config.js
-          echo 'debugger;' > example.js
-          git add -- example.js
-          ./node_modules/.bin/eslint --no-color --format git-log example.js > report.txt
-          cat report.txt
-          grep -Fq 'no-debugger' report.txt
-          grep -Fq '<not.committed.yet>' report.txt
-
-      - name: Check the installed formatter reuses committed lines
-        working-directory: ${{ runner.temp }}/consumer
-        run: |
-          for run in 1 2; do
-            GIT_TRACE2_EVENT="$PWD/.git/trace-$run" \
-              ./node_modules/.bin/eslint --no-color --format git-log benchmark.mjs > "report-$run.txt"
-          done
-          grep -Fq 'no-restricted-syntax' report-1.txt
-          # Relative dates can change between processes.
-          for run in 1 2; do
-            sed -E 's/> \([^()]*\)$/>/' "report-$run.txt" > "stable-$run.txt"
-          done
-          cmp stable-1.txt stable-2.txt
-          grep -Fq '"name":"blame"' .git/trace-1
-          if grep -Fq '"name":"blame"' .git/trace-2; then
-            echo 'Git blame ran again for an unchanged report'
-            exit 1
-          fi
+        run: bash test-support/installed.sh

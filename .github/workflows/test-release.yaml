@@ -1,0 +1,31 @@
+name: Test release
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-node
+      - run: pnpm release:preview
+      - name: Rehearse npm publishing without credentials
+        shell: bash
+        run: |
+          directory=$(mktemp -d)
+          pnpm pack --pack-destination "$directory"
+          cd "$directory"
+          tar -xzf eslint-formatter-git-log-*.tgz
+          cd package
+          # npm rejects a previously published version even in a dry run.
+          npm pkg set version="0.0.0-preview.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          npm publish --dry-run --ignore-scripts --access public --tag preview
