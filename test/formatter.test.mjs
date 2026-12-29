@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import childProcess, { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
@@ -298,4 +298,55 @@ test('ESLint uses its own working directory, tracks edited files and honours col
     { cwd, encoding: 'utf8' },
   );
   assert.equal(email, 'canonical@example.org');
+});
+
+test('shares one untracked file check and preserves errors in the same batch', async (t) => {
+  const cwd = createRepo(t);
+  const paths = Array.from({ length: 20 }, (_, i) => `new [${i}] file.js`);
+  for (const path of paths) writeFileSync(join(cwd, path), 'debugger;\n');
+  const results = paths.map((filePath) => ({
+    filePath,
+    messages: [message(1)],
+  }));
+  const uncached = format;
+  const trace = join(cwd, '.git', 'git-trace');
+  const previous = process.env.GIT_TRACE2_EVENT;
+  process.env.GIT_TRACE2_EVENT = trace;
+  try {
+    const report = await uncached(results, { cwd });
+    assert.equal(report.match(/untracked/g).length, paths.length);
+    const events = readFileSync(trace, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(
+      events.filter(
+        (event) => event.event === 'cmd_name' && event.name === 'ls-files',
+      ).length,
+      1,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = previous;
+  }
+  await assert.rejects(
+    uncached([...results, { filePath: 'missing.js', messages: [message(1)] }], {
+      cwd,
+    }),
+    /git/,
+  );
+  const oldCwd = process.cwd();
+  try {
+    process.chdir(cwd);
+    const git = t.mock.method(childProcess, 'execFileSync');
+    assert.equal(uncached(results).match(/untracked/g).length, paths.length);
+    const commands = git.mock.calls.map((call) => call.arguments[1]);
+    assert.equal(commands.filter((args) => args.includes('blame')).length, 1);
+    assert.equal(
+      commands.filter((args) => args.includes('ls-files')).length,
+      1,
+    );
+  } finally {
+    process.chdir(oldCwd);
+  }
 });

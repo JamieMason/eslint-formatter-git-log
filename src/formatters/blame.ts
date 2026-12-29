@@ -1,10 +1,8 @@
-import childProcess from 'node:child_process';
 import os from 'node:os';
-import { promisify } from 'node:util';
+import { resolve } from 'node:path';
+import { git, gitSync, pathBatches } from './git.js';
 import type { LintResult } from './git-log.js';
 
-const run = promisify(childProcess.execFile);
-const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } as const;
 const blame = ['blame', '--incremental'];
 
 // Keep sparse reports below the command line length limit, even on Windows.
@@ -53,12 +51,25 @@ function* commands(files: Blame) {
   }
 }
 
-// Check only after a fatal Git error. A missing path, a bad line number and
-// an untracked file can all cause blame to exit with the same status.
-function checkUntracked(error: unknown, filePath: string) {
+// Only pay for this fallback if blame fails. A missing path, a bad line
+// number and an untracked file can all cause Git to return status 128.
+function checkFailure(error: unknown) {
   const { status, code } = error as { status?: number; code?: number };
   if (status !== 128 && code !== 128) throw error;
-  return ['--literal-pathspecs', 'ls-files', '--others', '-z', '--', filePath];
+}
+
+const others = ['--literal-pathspecs', 'ls-files', '--others', '-z', '--'];
+
+function markUntracked(files: Blame, cwd: string, output: string) {
+  const paths = new Set(
+    output
+      .split('\0')
+      .filter(Boolean)
+      .map((path) => resolve(cwd, path)),
+  );
+  for (const filePath of files.keys()) {
+    if (paths.has(resolve(cwd, filePath))) files.set(filePath, null);
+  }
 }
 
 // Incremental blame emits ranges out of order, with metadata only on the
@@ -96,20 +107,23 @@ function parse(output: string, lines: Lines) {
 
 export function blameSync(results: readonly LintResult[]) {
   const files = collectLines(results);
+  const cwd = process.cwd();
+  let checked = false;
   for (const { filePath, args, lines } of commands(files)) {
     try {
-      parse(
-        childProcess.execFileSync('git', args, { ...options, stdio: 'pipe' }),
-        lines,
-      );
+      parse(gitSync(args, cwd), lines);
     } catch (error) {
-      const result = childProcess.spawnSync(
-        'git',
-        checkUntracked(error, filePath),
-        options,
-      );
-      if (result.status !== 0 || !result.stdout) throw error;
-      files.set(filePath, null);
+      checkFailure(error);
+      if (!checked) {
+        try {
+          for (const batch of pathBatches(files.keys()))
+            markUntracked(files, cwd, gitSync([...others, ...batch], cwd));
+        } catch {
+          throw error;
+        }
+        checked = true;
+      }
+      if (files.get(filePath) !== null) throw error;
     }
   }
   return files;
@@ -118,18 +132,20 @@ export function blameSync(results: readonly LintResult[]) {
 export async function blameAsync(results: readonly LintResult[], cwd: string) {
   const files = collectLines(results);
   const queue = commands(files);
+  let checked: Promise<void> | undefined;
+  async function checkUntracked() {
+    for (const batch of pathBatches(files.keys()))
+      markUntracked(files, cwd, await git([...others, ...batch], cwd));
+  }
   async function worker() {
     for (const { filePath, args, lines } of queue) {
       try {
-        const { stdout } = await run('git', args, { ...options, cwd });
-        parse(stdout, lines);
+        parse(await git(args, cwd), lines);
       } catch (error) {
-        const result = await run('git', checkUntracked(error, filePath), {
-          ...options,
-          cwd,
-        }).catch(() => null);
-        if (!result?.stdout) throw error;
-        files.set(filePath, null);
+        checkFailure(error);
+        checked ??= checkUntracked().catch(() => {});
+        await checked;
+        if (files.get(filePath) !== null) throw error;
       }
     }
   }
