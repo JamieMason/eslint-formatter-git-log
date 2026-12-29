@@ -10,6 +10,7 @@
 
 - [🌩 Installation](#-installation)
 - [🕹 Usage](#-usage)
+- [Caching](#caching)
 - [👀 Examples](#-examples)
 - [⚖️ Configuration](#️-configuration)
 - [Development](#development)
@@ -69,6 +70,43 @@ const config: Config = {
 
 export default gitLogFormatter.withConfig(config);
 ```
+
+## Caching
+
+The formatter caches Git attribution by default. This works independently of
+[ESLint’s `--cache` option](https://eslint.org/docs/latest/use/command-line-interface#--cache).
+You can use both together.
+
+For example, if a report covers 20 unchanged files and you edit one, the
+formatter runs `git blame` only for that file. A new diagnostic in an
+unchanged file needs a lookup only if its line is missing from the cache.
+
+Each report checks the working tree and Git settings. The formatter skips
+cached entries for staged and unstaged changes. It can reuse untouched files
+across up to 32 linear commits. After a merge or an uncertain history change,
+it starts fresh. Changes to the mailmap or ignored revisions also trigger new
+lookups.
+
+The default file is
+`node_modules/.cache/eslint-formatter-git-log/blame.json`. It contains file
+paths, line ranges, commit IDs, author email addresses and timestamps.
+It excludes source text and lint messages. The formatter recalculates relative
+dates and applies your filters and styles each time.
+
+Set `cacheLocation` to an absolute directory or one relative to ESLint’s
+working directory. This `custom-formatter.mjs` uses `.cache/git-log/blame.json`.
+
+```js
+import gitLogFormatter from 'eslint-formatter-git-log';
+
+export default gitLogFormatter.withConfig({
+  cacheLocation: '.cache/git-log',
+});
+```
+
+Use `gitLogFormatter.withConfig({ cache: false })` to skip reading and writing
+the cache. Delete `blame.json` to clear it. If the file is damaged or the
+directory is read-only, the formatter can still get attribution from Git.
 
 ## 👀 Examples
 
@@ -155,6 +193,10 @@ import gitLogFormatter from 'eslint-formatter-git-log';
 const { style } = gitLogFormatter.defaultConfig;
 
 export default gitLogFormatter.withConfig({
+  // Reuse Git attribution across reports.
+  cache: true,
+  // Directory containing blame.json.
+  cacheLocation: 'node_modules/.cache/eslint-formatter-git-log',
   // Match a complete author email address.
   email: undefined,
   // Match author email addresses with a regular expression.
@@ -198,8 +240,11 @@ Use Node.js 26 and the pnpm version pinned in `package.json`. Run
 GitHub Actions reads `.node-version` for the build. It tests the packed
 formatter with the oldest supported CLI, ESLint 9 and the latest ESLint.
 
-Run `pnpm benchmark` from the repository root to measure formatting time with
-real Git history. Each case reports the median of seven runs after a warm-up.
+Run `pnpm benchmark` in a clean checkout. It reports the median of seven runs
+after a warm-up. It measures formatting with caching disabled, an empty cache
+and a populated cache. Reports covering several files also measure the cost
+of one missing file. Each case uses a temporary directory.
+
 To compare another build on the same checkout, run
 `node benchmark.mjs /path/to/other/dist`.
 
