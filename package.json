@@ -20,6 +20,10 @@
   "engines": {
     "node": "^14.17.0 || >=16.0.0"
   },
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
   "files": [
     "dist"
   ],
@@ -36,13 +40,7 @@
     "validate"
   ],
   "license": "MIT",
-  "type": "module",
   "packageManager": "pnpm@12.31.0",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    "types": "./dist/index.d.ts",
-    "default": "./dist/index.js"
-  },
   "peerDependencies": {
     "eslint": ">=8.23.0"
   },
@@ -62,5 +60,7 @@
     "release:preview": "release-it --dry-run --ci --no-github --no-git.requireBranch --no-git.requireUpstream",
     "test": "pnpm run build && pnpm run test:types && node --test",
     "test:types": "tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --module NodeNext type-tests/formatter.ts"
-  }
+  },
+  "type": "module",
+  "types": "./dist/index.d.ts"
 }
