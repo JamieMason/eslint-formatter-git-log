@@ -17,6 +17,8 @@ import { pathToFileURL } from 'node:url';
 import format from 'eslint-formatter-git-log';
 
 function checkout(t) {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const cwd = mkdtempSync(join(tmpdir(), 'formatter-cache-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   execFileSync('git', ['clone', '--quiet', '--no-hardlinks', '.', cwd]);
@@ -79,9 +81,10 @@ test('a second process reuses the cache, including with new labels and colours',
       [
         '--input-type=module',
         '-e',
-        'const {default: format}=await import(process.argv[1]); process.stdout.write(await format(JSON.parse(process.argv[2]),{cwd:process.cwd(),color:false}));',
+        'Date.now=()=>Number(process.argv[3]); const {default: format}=await import(process.argv[1]); process.stdout.write(await format(JSON.parse(process.argv[2]),{cwd:process.cwd(),color:false}));',
         moduleUrl,
         JSON.stringify(results),
+        String(Date.now()),
       ],
       { cwd, encoding: 'utf8' },
     ),
@@ -257,4 +260,23 @@ test('detects untracked files in one status check without issuing blame', async 
   assert.ok(
     !existsSync(join(cwd, format.defaultConfig.cacheLocation, 'blame.json')),
   );
+});
+
+test('cached timestamps are rendered at the time of each report', async (t) => {
+  const cwd = checkout(t);
+  const ctx = context(cwd);
+  const results = [file('README.md', 1)];
+  const timestamp = Number(
+    execFileSync(
+      'git',
+      ['blame', '--incremental', '-L', '1,1', '--', 'README.md'],
+      { cwd, encoding: 'utf8' },
+    ).match(/^author-time (\d+)$/m)[1],
+  );
+  Date.now.mock.mockImplementation(() => (timestamp + 10) * 1000);
+  assert.match(await format(results, ctx), /10 seconds ago/);
+  Date.now.mock.mockImplementation(() => (timestamp + 3600 * 3) * 1000);
+  const warm = await trace(cwd, () => format(results, ctx));
+  assert.equal(warm.blame.length, 0);
+  assert.match(warm.report, /3 hours ago/);
 });

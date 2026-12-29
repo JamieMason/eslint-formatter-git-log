@@ -74,7 +74,11 @@ jobs:
               ./node_modules/.bin/eslint --no-color --format git-log benchmark.mjs > "report-$run.txt"
           done
           grep -Fq 'no-restricted-syntax' report-1.txt
-          cmp report-1.txt report-2.txt
+          # Relative dates can change between processes.
+          for run in 1 2; do
+            sed -E 's/> \([^()]*\)$/>/' "report-$run.txt" > "stable-$run.txt"
+          done
+          cmp stable-1.txt stable-2.txt
           grep -Fq '"name":"blame"' .git/trace-1
           if grep -Fq '"name":"blame"' .git/trace-2; then
             echo 'Git blame ran again for an unchanged report'
