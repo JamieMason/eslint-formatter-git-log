@@ -1,6 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { log } from 'node:console';
-import { existsSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  statSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -27,7 +33,11 @@ function file(path, count, step = 1) {
     message: 'Unexpected debugger statement.',
     severity: 1,
   }));
-  return { filePath: resolve(path), messages };
+  return {
+    filePath: resolve(path),
+    source: readFileSync(path, 'utf8'),
+    messages,
+  };
 }
 
 const scenarios = {
