@@ -89,7 +89,8 @@ lookups.
 
 The default file is
 `node_modules/.cache/eslint-formatter-git-log/blame.json`. It contains file
-paths, line ranges, commit IDs, author email addresses and timestamps.
+paths, file fingerprints, line ranges, commit IDs, author email addresses and
+timestamps.
 It excludes source text and lint messages. The formatter recalculates relative
 dates and applies your filters and styles each time.
 

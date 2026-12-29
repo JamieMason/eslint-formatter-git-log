@@ -8,17 +8,21 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { BigIntStats } from 'node:fs';
 import type { Attribution } from './blame.js';
 
 export type Range = [number, number, Attribution];
-export type Entries = Map<string, Range[]>;
+export type Entries = Map<
+  string,
+  { stamp: string; digest: string; ranges: Range[] }
+>;
 export interface Snapshot {
   head: string;
   context: string;
   entries: Entries;
 }
 
-const version = 1;
+const version = 2;
 const maxBytes = 8 * 1024 * 1024;
 const maxRanges = 40000;
 const maxFiles = 4096;
@@ -29,6 +33,10 @@ let last: { path: string; stamp: string; snapshot: Snapshot } | undefined;
 
 export function cacheFile(directory: string) {
   return join(directory, 'blame.json');
+}
+
+export function fileStamp(stat: BigIntStats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
 }
 
 function validRange([start, end, info]: Range) {
@@ -50,13 +58,7 @@ export function readCache(path: string): Snapshot | undefined {
   try {
     const stat = statSync(path, { bigint: true });
     if (!stat.isFile() || stat.size > maxBytes) return;
-    const stamp = [
-      stat.dev,
-      stat.ino,
-      stat.size,
-      stat.mtimeNs,
-      stat.ctimeNs,
-    ].join('/');
+    const stamp = fileStamp(stat);
     if (last?.path === path && last.stamp === stamp) return last.snapshot;
     const data = JSON.parse(readFileSync(path, 'utf8'));
     if (
@@ -69,9 +71,11 @@ export function readCache(path: string): Snapshot | undefined {
     )
       return;
     const entries: Entries = new Map();
-    for (const [key, ranges] of data.entries) {
+    for (const [key, { stamp, digest, ranges }] of data.entries) {
       if (
         typeof key !== 'string' ||
+        typeof stamp !== 'string' ||
+        typeof digest !== 'string' ||
         !Array.isArray(ranges) ||
         !ranges.every(validRange)
       )
@@ -79,7 +83,7 @@ export function readCache(path: string): Snapshot | undefined {
       for (let i = 1; i < ranges.length; i++) {
         if (ranges[i][0] <= ranges[i - 1][1]) return;
       }
-      entries.set(key, ranges);
+      entries.set(key, { stamp, digest, ranges });
     }
     const snapshot = { head: data.head, context: data.context, entries };
     last = { path, stamp, snapshot };
@@ -95,8 +99,8 @@ export function writeCache(path: string, snapshot: Snapshot) {
   let count = 0;
   const entries = [];
   for (const entry of [...snapshot.entries].reverse()) {
-    if (entry[1].length > maxRanges) continue;
-    count += entry[1].length;
+    if (entry[1].ranges.length > maxRanges) continue;
+    count += entry[1].ranges.length;
     if (count > maxRanges || entries.length === maxFiles) break;
     entries.push(entry);
   }

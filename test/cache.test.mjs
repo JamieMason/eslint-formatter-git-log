@@ -299,3 +299,39 @@ test('file times can affect scheduling but cannot decide attribution', async (t)
   assert.doesNotMatch(staged, /untracked/);
   assert.match(staged, /not\.committed\.yet/);
 });
+
+test('detects edits that Git status hides and restores the original attribution', async (t) => {
+  const cwd = checkout(t);
+  const ctx = context(cwd);
+  const name = 'README.md';
+  const path = join(cwd, name);
+  const contents = readFileSync(path, 'utf8');
+  const results = [file(name, 1)];
+  const first = await format(results, ctx);
+  for (const flag of ['assume-unchanged', 'skip-worktree']) {
+    execFileSync('git', ['update-index', '--' + flag, name], { cwd });
+    writeFileSync(path, '!' + contents.slice(1));
+    const edited = await trace(cwd, () => format(results, ctx));
+    assert.match(edited.report, /not\.committed\.yet/);
+    assert.equal(edited.blame.length, 1);
+    writeFileSync(path, contents);
+    execFileSync('git', ['update-index', '--no-' + flag, name], { cwd });
+    assert.equal(await format(results, ctx), first);
+  }
+});
+
+test('concurrent reports in one process keep each other’s ranges', async (t) => {
+  const cwd = checkout(t);
+  const ctx = context(cwd);
+  const numbers = [1, 2, 3, 4, 5, 6, 7, 8];
+  await Promise.all(
+    numbers.map((line) => format([file('README.md', line)], ctx)),
+  );
+  const results = [file('README.md', ...numbers)];
+  const warm = await trace(cwd, () => format(results, ctx));
+  assert.equal(warm.blame.length, 0);
+  assert.equal(
+    warm.report,
+    await format.withConfig({ cache: false })(results, ctx),
+  );
+});

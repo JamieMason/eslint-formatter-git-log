@@ -7,10 +7,10 @@ const parent = 'b'.repeat(40);
 const previous = {
   head,
   entries: new Map([
-    ['untouched', []],
-    ['a file.js', []],
-    ['reverted.js', []],
-    ['new\nline.js', []],
+    ['untouched', { ranges: [] }],
+    ['a file.js', { ranges: [] }],
+    ['reverted.js', { ranges: [] }],
+    ['new\nline.js', { ranges: [] }],
   ]),
 };
 

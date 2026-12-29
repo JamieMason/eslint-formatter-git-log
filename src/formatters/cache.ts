@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Attribution, Blame } from './blame.js';
 import type { Config } from './git-log.js';
 import type { Entries, Range, Snapshot } from './cache-store.js';
-import { cacheFile, readCache, writeCache } from './cache-store.js';
+import { cacheFile, readCache, writeCache, fileStamp } from './cache-store.js';
 import { pathBatches } from './git.js';
 import { historyArgs, retainedEntries } from './history.js';
 import { contextKey, keyFor, worktree } from './repository.js';
@@ -68,6 +70,27 @@ function status(output: string) {
   return { head, dirty, untracked };
 }
 
+type Identity = { stamp: string; digest: string };
+
+// Status deliberately ignores some index flags, including assume-unchanged.
+// Check the actual working file too. Avoid re-reading unchanged files, and
+// bound how much source we read when a file has been touched or restored.
+function identity(path: string, previous?: Identity): Identity | undefined {
+  try {
+    const stat = lstatSync(path, { bigint: true });
+    if (!stat.isFile()) return;
+    const stamp = fileStamp(stat);
+    if (previous?.stamp === stamp) return { stamp, digest: previous.digest };
+    const digest =
+      stat.size > 256 * 1024
+        ? stamp
+        : createHash('sha256').update(readFileSync(path)).digest('hex');
+    return { stamp, digest };
+  } catch {
+    return;
+  }
+}
+
 // Merge sorted ranges without expanding the cache into individual lines.
 function mergeRanges(
   previous: Range[],
@@ -112,6 +135,7 @@ export function validate(
     context,
     previous,
     history,
+    root: plan.root,
     keys: plan.keys,
     path: plan.path,
   };
@@ -133,7 +157,7 @@ export function restore(
         ? new Map(previous.entries)
         : retainedEntries(previous, history);
   const advanced = previous && previous.head !== head && entries.size > 0;
-  const missing = new Map<string, string>();
+  const missing = new Map<string, Identity & { key: string }>();
   for (const [name, key] of keys) {
     if (dirty.has(key)) continue;
     if (untracked.has(key)) {
@@ -142,7 +166,11 @@ export function restore(
     }
     const lines = files.get(name);
     if (!lines) continue;
-    const ranges = entries.get(key);
+    if (!context) continue;
+    const entry = entries.get(key);
+    const current = identity(resolve(state.root, key), entry);
+    if (!current) continue;
+    const ranges = entry?.digest === current.digest ? entry.ranges : undefined;
     if (ranges) {
       let index = 0;
       for (const number of [...lines.keys()].sort((a, b) => a - b)) {
@@ -152,20 +180,42 @@ export function restore(
         if (start <= number) lines.set(number, info);
       }
     }
-    if (!ranges || [...lines.values()].includes(undefined))
-      missing.set(name, key);
+    // Refresh a changed file stamp even if the contents were restored.
+    if (
+      !ranges ||
+      entry?.stamp !== current.stamp ||
+      [...lines.values()].includes(undefined)
+    )
+      missing.set(name, { key, ...current });
   }
   if (!context || (!missing.size && !advanced)) return;
 
   return () => {
     let updated = Boolean(advanced);
-    for (const [name, key] of missing) {
+    // Another report may have filled different ranges while Git was running.
+    const latest = readCache(path);
+    if (
+      latest &&
+      latest !== previous &&
+      latest.head === head &&
+      latest.context === context
+    )
+      entries = new Map(latest.entries);
+    for (const [name, { key, stamp, digest }] of missing) {
       const lines = files.get(name);
       if (!lines) continue;
-      const ranges = mergeRanges(entries.get(key) ?? [], lines);
+      if (
+        identity(resolve(state.root, key), { stamp, digest })?.stamp !== stamp
+      )
+        continue;
+      const prior = entries.get(key);
+      const ranges = mergeRanges(
+        prior?.digest === digest ? prior.ranges : [],
+        lines,
+      );
       if (!ranges) continue;
       entries.delete(key);
-      entries.set(key, ranges);
+      entries.set(key, { stamp, digest, ranges });
       updated = true;
     }
     if (updated) writeCache(path, { head, context, entries });
