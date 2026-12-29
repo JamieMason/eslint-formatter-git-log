@@ -18,10 +18,21 @@ const message = (line) => ({
   severity: 1,
 });
 
+const now = 1_800_000_000;
+const first = '1234567'.padEnd(40, '0');
+const second = 'abcdef0'.padEnd(40, '1');
 const blame = [
-  '^1234567 old path.js (<a@example.org> 2 years ago     1) // 30 days ago',
-  'abcdef01 old path.js (<b@example.org> 3 months ago    2) debugger;',
-  'abcdef01 old path.js (<b@example.org> 3 months ago    7) debugger;',
+  `${second} 6 7 1`,
+  'author-mail <b@example.org>',
+  `author-time ${now - 90 * 86400}`,
+  'filename old path.js',
+  `${first} 1 1 1`,
+  'author-mail <a@example.org>',
+  `author-time ${now - 730 * 86400}`,
+  'boundary',
+  'filename old path.js',
+  `${second} 2 2 1`,
+  'filename old path.js',
   '',
 ].join('\n');
 
@@ -34,6 +45,7 @@ test('skips files without diagnostics', async (t) => {
 });
 
 test('batches ranges by path and preserves message order, duplicates and missing locations', (t) => {
+  t.mock.method(Date, 'now', () => now * 1000);
   const git = t.mock.method(childProcess, 'execFileSync', () => blame);
   const filePath = 'src/a "$file".js';
   const fatal = Object.freeze({
@@ -49,6 +61,7 @@ test('batches ranges by path and preserves message order, duplicates and missing
   assert.equal(git.mock.callCount(), 1);
   const [command, args] = git.mock.calls[0].arguments;
   assert.equal(command, 'git');
+  assert.ok(args.includes('--incremental'));
   assert.deepEqual(args.slice(-6), ['-L', '1,2', '-L', '7,7', '--', filePath]);
   const warning = (line) =>
     `     ${line}:2  warning  Remove this  no-debugger\n` +
@@ -65,27 +78,27 @@ test('batches ranges by path and preserves message order, duplicates and missing
   );
 });
 
-test('keeps full hashes and ignores metadata inside the source', (t) => {
-  const root = '^' + 'a'.repeat(40);
-  const hash = 'b'.repeat(40);
-  t.mock.method(
-    childProcess,
-    'execFileSync',
-    () =>
-      `${root} (<a@example.org> 2 years ago 1) first\n` +
-      `${hash} (<b@example.org> 1 month ago 2) source\u2028` +
-      'deadbee (<fake@example.org> 1 hour ago 2) text\n',
+test('expands a range and ignores metadata inside a commit summary', (t) => {
+  t.mock.method(childProcess, 'execFileSync', () =>
+    [
+      `${first} 20 1 2`,
+      'author-mail <a@example.org>',
+      'author-time 1',
+      'summary misleading\u2028author-mail <fake@example.org>',
+      'filename file.js',
+      '',
+    ].join('\n'),
   );
   const report = format([
     { filePath: 'file.js', messages: [message(1), message(2)] },
   ]);
-  assert.ok(report.includes(root));
-  assert.ok(report.includes(hash));
+  assert.equal(report.match(/a@example/g).length, 2);
   assert.doesNotMatch(report, /fake@example/);
 });
 
 test('filters before printing headings and honours custom styles for every message', (t) => {
   t.mock.method(childProcess, 'execFileSync', () => blame);
+  t.mock.method(Date, 'now', () => now * 1000);
   let calls = 0;
   const custom = format.withConfig({
     emailRegExp: /b@example/g,
@@ -141,10 +154,13 @@ test('splits long argument lists and retains the last sparse diagnostic', (t) =>
     const ranges = args.slice(args.indexOf('-L'), -2);
     return ranges
       .filter((arg) => arg !== '-L')
-      .map(
-        (range) =>
-          `abcdef0 (<b@example.org> 1 day ago ${range.split(',')[0]}) source\n`,
-      )
+      .map((range, i) => {
+        const line = range.split(',')[0];
+        const metadata = i
+          ? ''
+          : 'author-mail <b@example.org>\nauthor-time 1\n';
+        return `${second} ${line} ${line} 1\n${metadata}filename big.js\n`;
+      })
       .join('');
   });
   const messages = Array.from({ length: 4100 }, (_, i) => message(2 * i + 1));

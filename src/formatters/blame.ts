@@ -5,20 +5,15 @@ import type { LintResult } from './git-log.js';
 
 const run = promisify(childProcess.execFile);
 const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } as const;
-const blame = [
-  '-c',
-  'blame.coloring=none',
-  'blame',
-  '--date=relative',
-  '--show-email',
-];
+const blame = ['blame', '--incremental'];
 
 // Keep sparse reports below the command line length limit, even on Windows.
 const maxRanges = process.platform === 'win32' ? 1024 : 4096;
 
-interface Attribution {
+export interface Attribution {
   commit: string;
-  date: string;
+  boundary: boolean;
+  timestamp: number;
   email: string;
 }
 
@@ -66,19 +61,36 @@ function checkUntracked(error: unknown, filePath: string) {
   return ['--literal-pathspecs', 'ls-files', '--others', '-z', '--', filePath];
 }
 
+// Incremental blame emits ranges out of order, with metadata only on the
+// first occurrence of each commit. The final filename ends every record.
 function parse(output: string, lines: Lines) {
-  // A leading ^ on a boundary commit widens other abbreviations by one.
-  // Full hashes cannot be widened, so leave shorter fields intact.
-  const boundaryWidth = /(?:^|\n)(\^\S+) /.exec(output)?.[1].length;
-  // Renames can insert a path before the email. Stop at the final line number
-  // so the source text can never become part of the relative date.
-  const header = /(?:^|\n)(\S*) [^\n]*?\(<([^>\n]*)> +(.+?) +(\d+)\) /g;
-  for (const [, hash, email, date, line] of output.matchAll(header)) {
-    const commit =
-      hash.length === boundaryWidth && !hash.startsWith('^')
-        ? hash.slice(0, -1)
-        : hash;
-    lines.set(Number(line), { commit, date, email });
+  const commits = new Map<string, Attribution>();
+  const rows = output.split('\n');
+  for (let i = 0; i < rows.length && rows[i]; i++) {
+    const [commit, , start, count] = rows[i].split(' ');
+    let info = commits.get(commit);
+    let email, timestamp;
+    let boundary = false;
+    while (++i < rows.length) {
+      const row = rows[i];
+      if (row.startsWith('filename ')) break;
+      if (row.startsWith('author-mail <')) email = row.slice(13, -1);
+      else if (row.startsWith('author-time '))
+        timestamp = Number(row.slice(12));
+      else if (row === 'boundary') boundary = true;
+    }
+    if (!info) {
+      if (
+        email === undefined ||
+        timestamp === undefined ||
+        !Number.isSafeInteger(timestamp)
+      )
+        throw new Error('Missing Git blame metadata for ' + commit);
+      info = { commit, email, timestamp, boundary };
+      commits.set(commit, info);
+    }
+    const end = Number(start) + Number(count);
+    for (let line = Number(start); line < end; line++) lines.set(line, info);
   }
 }
 

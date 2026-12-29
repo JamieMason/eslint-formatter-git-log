@@ -2,6 +2,7 @@ import colors from 'picocolors';
 import type { Blame } from './blame.js';
 import { blameAsync, blameSync } from './blame.js';
 import { getUserEmail } from './get-user-email.js';
+import { relativeDate } from './relative-date.js';
 
 // Only require the fields we use. Older ESLint releases ship without types.
 export interface LintResult {
@@ -89,6 +90,7 @@ function render(
   );
   const error = style.error(config.label?.error ?? defaultConfig.label.error);
   const footIndent = ' '.repeat(locationColumnWidth + gutter.length);
+  const now = Math.floor(Date.now() / 1000);
   let output = '';
 
   for (const { filePath, messages } of results) {
@@ -124,10 +126,12 @@ function render(
         output += `${footIndent}${style.commit('untracked')}\n`;
         continue;
       }
-      const { commit, date, email } = info;
-      if (config.style || !commit || commit !== lastCommit) {
+      const { commit, timestamp, email, boundary } = info;
+      if (config.style || commit !== lastCommit) {
         lastCommit = commit;
-        footer = `${footIndent}${style.commit(commit)} ${style.email(`<${email}>`)} ${style.date(`(${date})`)}\n`;
+        const hash = (boundary ? '^' : '') + commit.slice(0, 7);
+        const date = relativeDate(now - timestamp);
+        footer = `${footIndent}${style.commit(hash)} ${style.email(`<${email}>`)} ${style.date(`(${date})`)}\n`;
       }
       output += footer;
     }
