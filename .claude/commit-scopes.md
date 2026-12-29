@@ -1,0 +1,3 @@
+- `npm`: dependencies, package metadata, development tools and CI
+- `format`: formatter behaviour, Git lookups, performance, tests and benchmarks
+- `docs`: project documentation and contributor guidelines
