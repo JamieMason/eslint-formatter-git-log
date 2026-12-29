@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import os from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { git, gitSync, pathBatches } from './git.js';
 import type { Config, LintResult } from './git-log.js';
 import { planCache, restore, validate } from './cache.js';
@@ -181,6 +182,34 @@ async function prepare(
   return { abbrev, blankBoundary, save };
 }
 
+// On a cold run, paths older than the index are likely to be tracked. This
+// is only a scheduling hint. Git status still decides what we can reuse.
+function waitForStatus(plan: ReturnType<typeof planCache>, cwd: string) {
+  if (!plan) return false;
+  if (plan.previous) {
+    for (const key of plan.keys.values()) {
+      if (plan.previous.entries.has(key)) return true;
+    }
+  }
+  const first = plan.keys.keys().next().value;
+  if (!first) return true;
+  try {
+    return (
+      statSync(resolve(cwd, first)).mtimeMs >=
+      statSync(join(plan.root, '.git', 'index')).mtimeMs
+    );
+  } catch {
+    return true;
+  }
+}
+
+function workerLimit(files: number) {
+  // Larger batches benefit from fewer concurrent Git processes. Keep the
+  // limit within the available CPU count on smaller machines as well.
+  const cpus = os.availableParallelism?.() ?? 4;
+  return Math.min(files, cpus, files > 2 * cpus ? 12 : 16);
+}
+
 export async function blameAsync(
   results: readonly LintResult[],
   cwd: string,
@@ -190,10 +219,8 @@ export async function blameAsync(
   if (!files.size) return { files, abbrev: 7, blankBoundary: false };
   const plan = planCache(files, cwd, config);
   const ready = prepare(files, cwd, plan);
-  const count = Math.min(files.size, os.availableParallelism?.() ?? 4, 10);
-  // With no entries to reuse, start a small report alongside the checks.
-  // For larger batches, status can eliminate many untracked paths at once.
-  if (plan && (plan.previous || files.size > count)) await ready;
+  const count = workerLimit(files.size);
+  if (waitForStatus(plan, cwd)) await ready;
   const queue = commands(files);
   let checked: Promise<void> | undefined;
   async function checkUntracked() {

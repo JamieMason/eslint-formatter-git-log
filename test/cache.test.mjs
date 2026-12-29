@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
   statSync,
+  utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -279,4 +280,22 @@ test('cached timestamps are rendered at the time of each report', async (t) => {
   const warm = await trace(cwd, () => format(results, ctx));
   assert.equal(warm.blame.length, 0);
   assert.match(warm.report, /3 hours ago/);
+});
+
+test('file times can affect scheduling but cannot decide attribution', async (t) => {
+  const cwd = checkout(t);
+  const path = join(cwd, 'older than the index.js');
+  writeFileSync(path, 'test\n');
+  utimesSync(path, 1, 1);
+  const results = [file(path, 1), file('README.md', 1)];
+  const ctx = context(cwd);
+  const cold = await format(results, ctx);
+  assert.match(cold, /untracked/);
+  const warm = await trace(cwd, () => format(results, ctx));
+  assert.equal(warm.report, cold);
+  assert.equal(warm.blame.length, 0);
+  execFileSync('git', ['add', '--', path], { cwd });
+  const staged = await format(results, ctx);
+  assert.doesNotMatch(staged, /untracked/);
+  assert.match(staged, /not\.committed\.yet/);
 });
