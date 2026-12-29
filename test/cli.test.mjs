@@ -32,6 +32,7 @@ function lint(cwd, args, { input, env, custom = formatter } = {}) {
 
 test('stdin keeps anonymous and missing files readable, and attributes the supplied text', (t) => {
   const { cwd } = repository(t);
+  const before = readFileSync(join(cwd, 'app.js'), 'utf8');
   const input = 'debugger;\n';
   const anonymous = lint(cwd, ['--stdin'], { input });
   assert.match(anonymous, /<text>\n +1:1 +error .*no-debugger/);
@@ -48,7 +49,7 @@ test('stdin keeps anonymous and missing files readable, and attributes the suppl
   assert.match(edited, /52:1 +error/);
   assert.match(edited, /<not\.committed\.yet>/);
   assert.doesNotMatch(edited, /sam@example.org/);
-  assert.equal(readFileSync(join(cwd, 'app.js'), 'utf8'), original);
+  assert.equal(readFileSync(join(cwd, 'app.js'), 'utf8'), before);
   assert.equal(
     existsSync(join(cwd, format.defaultConfig.cacheLocation, 'blame.json')),
     false,

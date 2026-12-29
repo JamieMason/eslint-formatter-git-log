@@ -340,7 +340,10 @@ test('concurrent reports in one process keep each other’s ranges', async (t) =
 test('different buffers for the same path neither read nor replace its disk attribution', async (t) => {
   const { cwd } = repository(t);
   const ctx = context(cwd);
-  const disk = { ...file('app.js', 1, 2), source: original };
+  const disk = {
+    ...file('app.js', 1, 2),
+    source: readFileSync(join(cwd, 'app.js'), 'utf8'),
+  };
   const baseline = await format([disk], ctx);
   const path = join(cwd, format.defaultConfig.cacheLocation, 'blame.json');
   const saved = readFileSync(path, 'utf8');
