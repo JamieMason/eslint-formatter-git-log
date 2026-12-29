@@ -1,13 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { log } from 'node:console';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
-const format = createRequire(import.meta.url)(
-  resolve(process.argv[2] ?? 'dist'),
+const build = resolve(process.argv[2] ?? 'dist');
+const { default: format } = await import(
+  pathToFileURL(
+    statSync(build).isDirectory() ? resolve(build, 'index.js') : build,
+  )
 );
 const context = { cwd: process.cwd(), color: false };
 const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })

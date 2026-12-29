@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { ESLint } from 'eslint';
-import format from '../dist/index.js';
+import format from 'eslint-formatter-git-log';
 
 const message = (line) => ({
   column: 2,
@@ -194,9 +195,10 @@ test('ESLint uses its own working directory, tracks edited files and honours col
   const email = execFileSync(
     process.execPath,
     [
+      '--input-type=module',
       '-e',
-      'process.stdout.write(require(process.argv[1]).getUserEmail())',
-      resolve('dist/index.js'),
+      'const { default: format } = await import(process.argv[1]); process.stdout.write(format.getUserEmail())',
+      pathToFileURL(resolve('dist/index.js')).href,
     ],
     { cwd, encoding: 'utf8' },
   );

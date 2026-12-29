@@ -1,8 +1,8 @@
 import type { ESLint } from 'eslint';
 import colors from 'picocolors';
-import type { Blame } from './blame';
-import { blameAsync, blameSync } from './blame';
-import { getUserEmail } from './get-user-email';
+import type { Blame } from './blame.js';
+import { blameAsync, blameSync } from './blame.js';
+import { getUserEmail } from './get-user-email.js';
 
 function styles(palette: ReturnType<typeof colors.createColors>) {
   return {

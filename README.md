@@ -20,8 +20,13 @@
 
 ## 🌩 Installation
 
-Use Node.js 16 or later, ESLint 8.4 or later and Git. Check that your
-[Node.js version supports the ESLint version you install](https://eslint.org/docs/latest/use/getting-started#prerequisites).
+Use Git and ESLint with [flat config](https://eslint.org/docs/latest/use/configure/configuration-files).
+The CLI needs ESLint 8.23.0 or later. On ESLint 8, use `eslint.config.js`.
+The `ESLint.loadFormatter()` API needs ESLint 9.0.0 or later.
+
+The formatter supports Node.js 14.x from 14.17.0, and Node.js 16 or later.
+Your [version of ESLint](https://eslint.org/docs/latest/use/getting-started#prerequisites)
+may require a newer Node.js release.
 
 ```bash
 npm install --save-dev eslint eslint-formatter-git-log
@@ -30,7 +35,7 @@ npm install --save-dev eslint eslint-formatter-git-log
 ## 🕹 Usage
 
 To use the default configuration, set ESLint's
-[`--format`](https://eslint.org/docs/user-guide/command-line-interface#-f---format)
+[`--format`](https://eslint.org/docs/latest/use/command-line-interface#-f---format)
 option to `git-log` as follows:
 
 ```bash
@@ -41,9 +46,14 @@ The formatter groups messages by file and asks Git for the affected lines.
 ESLint runs these lookups in parallel and prints the results in their original
 order. Each report reads the current working tree.
 
-When calling the formatter directly, `gitLogFormatter(results)` returns a
-string. Use `await gitLogFormatter(results, { cwd: process.cwd() })` to run
-lookups in parallel.
+The package is ESM only. Use a default import in custom formatters.
+
+```js
+import gitLogFormatter from 'eslint-formatter-git-log';
+```
+
+Calling `gitLogFormatter(results)` returns a string. Use
+`await gitLogFormatter(results, { cwd: process.cwd() })` for parallel lookups.
 
 ## 👀 Examples
 
@@ -58,22 +68,22 @@ By default, a report of every Error or Warning in the Codebase is displayed:
 When an `emailRegExp` is provided such as `/you@yours.com/`, a report is shown
 that relates only to changes you yourself have made.
 
-1.  Create a file in your project which follows the structure below.
+1.  Create `custom-formatter.mjs` in your project.
 
     ```js
-    const gitLogFormatter = require('eslint-formatter-git-log');
+    import gitLogFormatter from 'eslint-formatter-git-log';
 
-    module.exports = gitLogFormatter.withConfig({
+    export default gitLogFormatter.withConfig({
       emailRegExp: /you@yours.com/,
     });
     ```
 
 2.  Set ESLint's
-    [`--format`](https://eslint.org/docs/user-guide/command-line-interface#-f---format)
+    [`--format`](https://eslint.org/docs/latest/use/command-line-interface#-f---format)
     option to your customised version instead of `git-log`:
 
     ```bash
-    eslint --format ./path/to/your/custom-formatter.js './src/**/*.js'
+    eslint --format ./custom-formatter.mjs './src/**/*.js'
     ```
 
 ![screenshot](static/screenshot-when-filtered.png)
@@ -88,9 +98,9 @@ An optional helper is available at `gitLogFormatter.getUserEmail()` which reads
 `git config user.email` and feeds it through `git check-mailmap`.
 
 ```js
-const gitLogFormatter = require('eslint-formatter-git-log');
+import gitLogFormatter from 'eslint-formatter-git-log';
 
-module.exports = gitLogFormatter.withConfig({
+export default gitLogFormatter.withConfig({
   emailRegExp: new RegExp(gitLogFormatter.getUserEmail()),
 });
 ```
@@ -101,9 +111,9 @@ Alternatively, if your Team each have their `$GIT_COMMITTER_EMAIL` Environment
 Variable exported and reachable, then the following is enough.
 
 ```js
-const gitLogFormatter = require('eslint-formatter-git-log');
+import gitLogFormatter from 'eslint-formatter-git-log';
 
-module.exports = gitLogFormatter.withConfig({
+export default gitLogFormatter.withConfig({
   emailRegExp: new RegExp(process.env.GIT_COMMITTER_EMAIL),
 });
 ```
@@ -124,10 +134,10 @@ You don't need to provide a value for every configuration item, just the ones
 you want to change.
 
 ```js
-const gitLogFormatter = require('eslint-formatter-git-log');
+import gitLogFormatter from 'eslint-formatter-git-log';
 const { style } = gitLogFormatter.defaultConfig;
 
-module.exports = gitLogFormatter.withConfig({
+export default gitLogFormatter.withConfig({
   // If set, only show result when Author Email matches this pattern
   emailRegExp: undefined,
   // Whitespace to insert between items when formatting

@@ -1,9 +1,9 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { availableParallelism } from 'node:os';
+import childProcess from 'node:child_process';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import type { ESLint } from 'eslint';
 
-const run = promisify(execFile);
+const run = promisify(childProcess.execFile);
 const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } as const;
 const blame = [
   '-c',
@@ -74,7 +74,7 @@ function parse(output: string, lines: Lines) {
 export function blameSync(results: ESLint.LintResult[]) {
   const files = collectLines(results);
   for (const { args, lines } of commands(files)) {
-    parse(execFileSync('git', args, options), lines);
+    parse(childProcess.execFileSync('git', args, options), lines);
   }
   return files;
 }
@@ -89,7 +89,7 @@ export async function blameAsync(results: ESLint.LintResult[], cwd: string) {
     }
   }
 
-  const count = Math.min(files.size, availableParallelism?.() ?? 4, 10);
+  const count = Math.min(files.size, os.availableParallelism?.() ?? 4, 10);
   await Promise.all(Array.from({ length: count }, worker));
   return files;
 }

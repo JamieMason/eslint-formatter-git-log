@@ -3,6 +3,7 @@
     "forceConsistentCasingInFileNames": true,
     "lib": ["ES2021"],
     "module": "NodeNext",
+    "verbatimModuleSyntax": true,
     "types": ["node"],
     "rootDir": "./src",
     "outDir": "./dist",

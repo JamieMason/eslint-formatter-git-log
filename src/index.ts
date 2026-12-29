@@ -1,3 +1,1 @@
-import { gitLogFormatter } from './formatters/git-log';
-
-export = gitLogFormatter;
+export { gitLogFormatter as default } from './formatters/git-log.js';
