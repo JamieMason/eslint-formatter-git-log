@@ -403,3 +403,84 @@ test('Git can reject a large unsaved buffer before reading stdin', async (t) => 
   const report = await format([result], context(cwd));
   assert.match(report, /untracked/);
 });
+
+test('Git history invalidates a reverted edit and follows a rename without dropping untouched files', async (t) => {
+  const { cwd, checkout: move } = repository(t, [
+    [
+      'edit',
+      'jo',
+      ['main'],
+      { 'app.js': original.replace('debugger;', 'debugger; // edited') },
+    ],
+    ['revert', 'lee', ['edit'], { 'app.js': original }],
+    ['rename', 'lee', ['revert'], { 'app.js': null, 'moved.js': original }],
+  ]);
+  const ctx = context(cwd);
+  const run = (name) => [file(name, 1, 2), file('other.js', 1)];
+  const initial = await format(run('app.js'), ctx);
+  assert.match(initial, /alex@example.org/);
+  for (const [branch, name] of [
+    ['revert', 'app.js'],
+    ['rename', 'moved.js'],
+  ]) {
+    move(branch);
+    const results = run(name);
+    const { blame, report } = await trace(cwd, () => format(results, ctx));
+    assert.deepEqual(
+      blame.map((args) => args.at(-1)),
+      [name],
+    );
+    assert.match(report, /lee@example.org/);
+    assert.equal(
+      report,
+      await format.withConfig({ cache: false })(results, ctx),
+    );
+    assert.equal(
+      (await trace(cwd, () => format(results, ctx))).blame.length,
+      0,
+    );
+  }
+});
+
+test('a rebase and a merge refresh attribution even when the resulting trees match', async (t) => {
+  const patch = {
+    'app.js': original.replace('debugger;', 'debugger; // on topic'),
+  };
+  const {
+    cwd,
+    git,
+    checkout: move,
+  } = repository(t, [
+    ['topic', 'jo', ['main'], patch],
+    ['upstream', 'lee', ['main'], { 'notes.txt': 'Upstream\n' }],
+    ['rebased', 'jo', ['upstream'], patch],
+    ['merged', 'sam', ['upstream', 'topic'], patch],
+  ]);
+  const ctx = context(cwd);
+  const results = [file('app.js', 1), file('other.js', 1)];
+  const hash = (ref) => git('rev-parse', ref).slice(0, 7);
+  assert.equal(
+    git('rev-parse', 'rebased^{tree}'),
+    git('rev-parse', 'merged^{tree}'),
+  );
+  move('topic');
+  const start = await format(results, ctx);
+  assert.ok(start.includes(hash('topic')));
+  for (const [branch, authorCommit] of [
+    ['rebased', 'rebased'],
+    ['merged', 'topic'],
+  ]) {
+    move(branch);
+    const { blame, report } = await trace(cwd, () => format(results, ctx));
+    assert.equal(blame.length, 2);
+    assert.ok(report.includes(hash(authorCommit) + ' <jo@example.org>'));
+    assert.equal(
+      report,
+      await format.withConfig({ cache: false })(results, ctx),
+    );
+    assert.equal(
+      (await trace(cwd, () => format(results, ctx))).blame.length,
+      0,
+    );
+  }
+});

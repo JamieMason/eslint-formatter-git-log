@@ -1,0 +1,37 @@
+exports[`complete reports with and without colour 1`] = `
+[
+  "",
+  "app.js",
+  "     1:1  error  Unexpected 'debugger' statement.  no-debugger",
+  "          ^c788634 <alex@example.org> (3 days ago)",
+  "     2:1  warning  Unexpected console statement.  no-console",
+  "          5f92629 <sam@example.org> (2 days ago)",
+  "",
+  "new.js",
+  "     1:1  error  Unexpected 'debugger' statement.  no-debugger",
+  "          untracked",
+  "",
+  "<text>",
+  "     1:1  error  Parse error  ",
+  ""
+]
+`;
+
+exports[`complete reports with and without colour 2`] = `
+[
+  "",
+  "\\u001b[4mapp.js\\u001b[24m",
+  "     \\u001b[2m1:1\\u001b[22m  \\u001b[31merror\\u001b[39m  Unexpected 'debugger' statement.  \\u001b[2mno-debugger\\u001b[22m",
+  "          \\u001b[35m^c788634\\u001b[39m \\u001b[94m<alex@example.org>\\u001b[39m \\u001b[92m(3 days ago)\\u001b[39m",
+  "     \\u001b[2m2:1\\u001b[22m  \\u001b[33mwarning\\u001b[39m  Unexpected console statement.  \\u001b[2mno-console\\u001b[22m",
+  "          \\u001b[35m5f92629\\u001b[39m \\u001b[94m<sam@example.org>\\u001b[39m \\u001b[92m(2 days ago)\\u001b[39m",
+  "",
+  "\\u001b[4mnew.js\\u001b[24m",
+  "     \\u001b[2m1:1\\u001b[22m  \\u001b[31merror\\u001b[39m  Unexpected 'debugger' statement.  \\u001b[2mno-debugger\\u001b[22m",
+  "          \\u001b[35muntracked\\u001b[39m",
+  "",
+  "\\u001b[4m<text>\\u001b[24m",
+  "     \\u001b[2m1:1\\u001b[22m  \\u001b[31merror\\u001b[39m  Parse error  ",
+  ""
+]
+`;
