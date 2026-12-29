@@ -53,14 +53,30 @@ jobs:
         env:
           ESLINT_VERSION: ${{ matrix.eslint }}
         run: |
-          mkdir consumer
-          cd consumer
+          root=$PWD
+          git clone --quiet --no-hardlinks . "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
           echo '{"private":true,"type":"module"}' > package.json
-          npm install --ignore-scripts --no-audit "eslint@$ESLINT_VERSION" ../eslint-formatter-git-log-*.tgz
-          echo 'export default [{ rules: { "no-debugger": "warn" } }];' > eslint.config.js
+          npm install --ignore-scripts --no-audit "eslint@$ESLINT_VERSION" "$root"/eslint-formatter-git-log-*.tgz
+          echo 'export default [{ rules: { "no-debugger": "warn", "no-restricted-syntax": ["warn", "ImportDeclaration"] } }];' > eslint.config.js
           echo 'debugger;' > example.js
           git add -- example.js
           ./node_modules/.bin/eslint --no-color --format git-log example.js > report.txt
           cat report.txt
           grep -Fq 'no-debugger' report.txt
           grep -Fq '<not.committed.yet>' report.txt
+
+      - name: Check the installed formatter reuses committed lines
+        working-directory: ${{ runner.temp }}/consumer
+        run: |
+          for run in 1 2; do
+            GIT_TRACE2_EVENT="$PWD/.git/trace-$run" \
+              ./node_modules/.bin/eslint --no-color --format git-log benchmark.mjs > "report-$run.txt"
+          done
+          grep -Fq 'no-restricted-syntax' report-1.txt
+          cmp report-1.txt report-2.txt
+          grep -Fq '"name":"blame"' .git/trace-1
+          if grep -Fq '"name":"blame"' .git/trace-2; then
+            echo 'Git blame ran again for an unchanged report'
+            exit 1
+          fi
