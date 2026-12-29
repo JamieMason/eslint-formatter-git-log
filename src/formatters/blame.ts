@@ -164,14 +164,11 @@ export function blameSync(
   return { files, abbrev, blankBoundary };
 }
 
-export async function blameAsync(
-  results: readonly LintResult[],
+async function prepare(
+  files: Blame,
   cwd: string,
-  config: Config,
-): Promise<Report> {
-  const files = collectLines(results);
-  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
-  const plan = planCache(files, cwd, config);
+  plan: ReturnType<typeof planCache>,
+) {
   const [{ abbrev, blankBoundary, config: raw }, status] = await Promise.all([
     getSettings(cwd),
     plan ? git(plan.statusArgs, cwd).catch(() => '') : '',
@@ -181,6 +178,22 @@ export async function blameAsync(
     ? await git(state.history, cwd).catch(() => '')
     : '';
   const save = restore(state, history, files);
+  return { abbrev, blankBoundary, save };
+}
+
+export async function blameAsync(
+  results: readonly LintResult[],
+  cwd: string,
+  config: Config,
+): Promise<Report> {
+  const files = collectLines(results);
+  if (!files.size) return { files, abbrev: 7, blankBoundary: false };
+  const plan = planCache(files, cwd, config);
+  const ready = prepare(files, cwd, plan);
+  const count = Math.min(files.size, os.availableParallelism?.() ?? 4, 10);
+  // With no entries to reuse, start a small report alongside the checks.
+  // For larger batches, status can eliminate many untracked paths at once.
+  if (plan && (plan.previous || files.size > count)) await ready;
   const queue = commands(files);
   let checked: Promise<void> | undefined;
   async function checkUntracked() {
@@ -193,15 +206,19 @@ export async function blameAsync(
         parse(await git(args, cwd), lines);
       } catch (error) {
         checkFailure(error);
-        checked ??= checkUntracked().catch(() => {});
+        await ready;
+        if (files.get(filePath) === null) continue;
+        if (!checked) checked = checkUntracked().catch(() => {});
         await checked;
         if (files.get(filePath) !== null) throw error;
       }
     }
   }
 
-  const count = Math.min(files.size, os.availableParallelism?.() ?? 4, 10);
-  await Promise.all(Array.from({ length: count }, worker));
+  const [{ abbrev, blankBoundary, save }] = await Promise.all([
+    ready,
+    ...Array.from({ length: count }, worker),
+  ]);
   save?.();
   return { files, abbrev, blankBoundary };
 }
