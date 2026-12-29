@@ -1,170 +1,65 @@
 # eslint-formatter-git-log
 
-> ESLint Formatter featuring Git Author, Date, and Hash
+See the author, commit and age of each line ESLint reports.
 
-[![NPM version](http://img.shields.io/npm/v/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
-[![NPM downloads](http://img.shields.io/npm/dm/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
+[![npm version](https://img.shields.io/npm/v/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
+[![npm downloads](https://img.shields.io/npm/dm/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
 [![CI](https://github.com/JamieMason/eslint-formatter-git-log/actions/workflows/ci.yml/badge.svg)](https://github.com/JamieMason/eslint-formatter-git-log/actions/workflows/ci.yml)
 
-## Table of Contents
+## Quick start
 
-- [🌩 Installation](#-installation)
-- [🕹 Usage](#-usage)
-- [Caching](#caching)
-- [👀 Examples](#-examples)
-- [⚖️ Configuration](#️-configuration)
-- [Development](#development)
-- [🙋🏽‍♂️ Getting Help](#♂️-getting-help)
-- [👀 Other Projects](#-other-projects)
-- [🤓 Author](#-author)
+Use this in a project with an [ESLint flat config](https://eslint.org/docs/latest/use/configure/configuration-files).
 
-## 🌩 Installation
-
-Use Git and ESLint with [flat config](https://eslint.org/docs/latest/use/configure/configuration-files).
-The CLI needs ESLint 8.23.0 or later. On ESLint 8, use `eslint.config.js`.
-The `ESLint.loadFormatter()` API needs ESLint 9.0.0 or later.
-
-The formatter supports Node.js 14.x from 14.17.0, and Node.js 16 or later.
-Your [version of ESLint](https://eslint.org/docs/latest/use/getting-started#prerequisites)
-may require a newer Node.js release.
-
-```bash
+```sh
 pnpm add -D eslint eslint-formatter-git-log
+pnpm exec eslint --format git-log src
 ```
 
-## 🕹 Usage
+![ESLint reports two console warnings by Alex and two errors by Sam in cart.js and checkout.js. Each message includes the commit, author email and age.](static/screenshot.png)
 
-To use the default configuration, set ESLint's
-[`--format`](https://eslint.org/docs/latest/use/command-line-interface#-f---format)
-option to `git-log` as follows:
+The formatter looks up the affected lines with [Git blame](https://git-scm.com/docs/git-blame).
+The last person to edit a line may have inherited the problem.
 
-```bash
-eslint --format git-log './src/**/*.js'
-```
+[Filter by author](#filter-by-author) · [Caching](#caching) ·
+[Upgrading from 0.6.4](#upgrading-from-064) · [Configuration](#configuration) ·
+[Performance](#performance) · [Development](#development)
 
-The formatter groups messages by file and asks Git for the affected lines.
-ESLint runs these lookups in parallel and prints the results in their original
-order. Each report reads the current working tree.
+## Requirements
 
-Files Git does not track still appear in the report. They show `untracked`
-in place of commit details. Reports filtered by author omit these files.
+- Install Git and make sure your shell can find it.
+- Use ESLint 8.23.0 or later with flat config. On ESLint 8, name the file
+  `eslint.config.js`. The `ESLint.loadFormatter()` API needs ESLint 9 or later.
+- Use Node.js 14.x from 14.17.0, or Node.js 16 or later.
+  [ESLint may need a newer Node.js version](https://eslint.org/docs/latest/use/getting-started#prerequisites).
 
-The package is ESM only. Use a default import in custom formatters.
+## Filter by author
 
-```js
-import gitLogFormatter from 'eslint-formatter-git-log';
-```
+**Filters only change the report.** ESLint can exit with code 1 even when
+the filter hides every error and prints nothing.
 
-Calling `gitLogFormatter(results)` returns a string. Use
-`await gitLogFormatter(results, { cwd: process.cwd() })` for parallel lookups.
-
-TypeScript declarations are included. Use `Config` to check a custom
-configuration and infer the argument types of style callbacks.
-
-```ts
-import gitLogFormatter, { type Config } from 'eslint-formatter-git-log';
-
-const config: Config = {
-  style: { commit: (hash) => hash.toUpperCase() },
-};
-
-export default gitLogFormatter.withConfig(config);
-```
-
-## Caching
-
-The formatter caches Git attribution by default. This works independently of
-[ESLint’s `--cache` option](https://eslint.org/docs/latest/use/command-line-interface#--cache).
-You can use both together.
-
-For example, if a report covers 20 unchanged files and you edit one, the
-formatter runs `git blame` only for that file. A new diagnostic in an
-unchanged file needs a lookup only if its line is missing from the cache.
-
-Each report checks the working tree and Git settings. The formatter skips
-cached entries for staged and unstaged changes. It can reuse untouched files
-across up to 32 linear commits. After a merge or an uncertain history change,
-it starts fresh. Changes to the mailmap or ignored revisions also trigger new
-lookups.
-
-The default file is
-`node_modules/.cache/eslint-formatter-git-log/blame.json`. It contains file
-paths, file fingerprints, line ranges, commit IDs, author email addresses and
-timestamps.
-It excludes source text and lint messages. The formatter recalculates relative
-dates and applies your filters and styles each time.
-
-Set `cacheLocation` to an absolute directory or one relative to ESLint’s
-working directory. This `custom-formatter.mjs` uses `.cache/git-log/blame.json`.
+Save this as `custom-formatter.mjs` to see only lines last changed by Sam.
 
 ```js
 import gitLogFormatter from 'eslint-formatter-git-log';
 
 export default gitLogFormatter.withConfig({
-  cacheLocation: '.cache/git-log',
+  email: 'sam@example.org',
 });
 ```
 
-Use `gitLogFormatter.withConfig({ cache: false })` to skip reading and writing
-the cache. Delete `blame.json` to clear it. If the file is damaged or the
-directory is read-only, the formatter can still get attribution from Git.
-
-## 👀 Examples
-
-### Full Report
-
-By default, a report of every Error or Warning in the Codebase is displayed:
-
-![screenshot](static/screenshot.png)
-
-### Personalised Reports
-
-Use `email` to match a complete address. Matching is case-sensitive, and
-characters such as `+` and `.` have their usual meaning in an email address.
-Use `emailRegExp` for patterns such as `/@example\.org$/i`. If you set both
-filters, the address must match both.
-
-1.  Create `custom-formatter.mjs` in your project.
-
-    ```js
-    import gitLogFormatter from 'eslint-formatter-git-log';
-
-    export default gitLogFormatter.withConfig({
-      email: 'you+work@example.org',
-    });
-    ```
-
-2.  Set ESLint's
-    [`--format`](https://eslint.org/docs/latest/use/command-line-interface#-f---format)
-    option to your customised version instead of `git-log`:
-
-    ```bash
-    eslint --format ./custom-formatter.mjs './src/**/*.js'
-    ```
-
-![screenshot](static/screenshot-when-filtered.png)
-
-### Contributor Reports
-
-To extend personalised reports to your Team, the Git Committer Email is needed.
-
-#### `gitLogFormatter.getUserEmail()`
-
-An optional helper is available at `gitLogFormatter.getUserEmail()` which reads
-`git config user.email` and feeds it through `git check-mailmap`.
-
-```js
-import gitLogFormatter from 'eslint-formatter-git-log';
-
-export default gitLogFormatter.withConfig({
-  email: gitLogFormatter.getUserEmail(),
-});
+```sh
+pnpm exec eslint --format ./custom-formatter.mjs src
 ```
 
-#### `$GIT_COMMITTER_EMAIL`
+![The same report filtered to Sam shows an equality check in cart.js and a debugger statement in checkout.js.](static/screenshot-when-filtered.png)
 
-To prefer the committer address from the environment, fall back to Git when
-the variable is unset.
+`email` matches a complete, case-sensitive address. Characters such as `+`
+and `.` are literal. Use `emailRegExp: /@example\.org$/i` for a pattern.
+If you set both filters, the address must match both.
+
+To show each contributor their own lines, use `getUserEmail()`. It reads
+`git config user.email` and applies [Git’s mailmap](https://git-scm.com/docs/git-check-mailmap).
+This example also accepts an override from the environment.
 
 ```js
 import gitLogFormatter from 'eslint-formatter-git-log';
@@ -174,94 +69,162 @@ export default gitLogFormatter.withConfig({
 });
 ```
 
-#### References
+## Unsaved changes and new files
 
-- [First-time git setup](https://git-scm.com/book/en/v2/Getting-Started-First-Time-Git-Setup)
-- [Setting your commit email address](https://help.github.com/en/articles/setting-your-commit-email-address)
-- [Configure git to not guess `user.email`](https://stackoverflow.com/questions/19821895/can-i-configure-git-so-it-does-not-guess-user-email-configuration-settings)
-- [`git config`](https://git-scm.com/docs/git-config)
-- [`git check-mailmap`](https://www.git-scm.com/docs/git-check-mailmap)
-- [`$GIT_COMMITTER_EMAIL`](https://git-scm.com/book/en/v2/Git-Internals-Environment-Variables)
+The formatter uses the text ESLint checked. For editor buffers and
+`--fix-dry-run`, it sends any changes to Git over stdin. Unchanged lines
+keep their authors. The formatter labels edited lines `<not.committed.yet>`.
 
-## ⚖️ Configuration
+Untracked files show `untracked`. Before the first commit, staged files show
+`uncommitted`. For anonymous stdin, missing stdin files, empty files and files
+outside the repository, you still see diagnostics without commit details.
+Author filters hide messages with no matching email.
 
-This example lists every available option with its corresponding default value.
-You don't need to provide a value for every configuration item, just the ones
-you want to change.
+## Caching
+
+The formatter caches Git attribution by default. Use
+[ESLint’s cache](https://eslint.org/docs/latest/use/command-line-interface#--cache)
+alongside it to skip linting unchanged files.
+
+```sh
+pnpm exec eslint --cache --format git-log src
+```
+
+If you edit one of 20 cached files, only that file needs a new blame lookup.
+A new diagnostic in an unchanged file needs a lookup only if its line is
+missing from the cache.
+
+Each run checks the working tree and Git settings. The formatter skips cached
+attribution for staged changes, unstaged changes and unsaved edits. It can
+reuse untouched files across up to 32 linear commits. A merge, a change to
+the mailmap or an uncertain history triggers fresh lookups.
+
+The cache lives at `node_modules/.cache/eslint-formatter-git-log/blame.json`.
+It contains file paths, fingerprints, line ranges, commit IDs, author emails
+and timestamps. It excludes source text and lint messages. Dates, filters and
+styles apply each time you run the formatter.
+
+Delete `blame.json` to clear it. Set `cache: false` to disable it. If the cache
+is damaged or the directory is read-only, the formatter queries Git directly.
+
+## GitHub Actions
+
+A shallow checkout limits the history Git can see. Git may credit the
+oldest available commit for lines that predate it. Fetch the full history
+with [actions/checkout](https://github.com/actions/checkout#fetch-all-history-for-all-tags-and-branches).
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+```
+
+## Upgrading from 0.6.4
+
+The package now uses ES modules. The CLI still accepts `--format git-log`.
+If you have a CommonJS wrapper, rename it to `custom-formatter.mjs`, update
+the path passed to ESLint and switch to a default import and export.
+
+```diff
+-const gitLogFormatter = require('eslint-formatter-git-log');
+-module.exports = gitLogFormatter.withConfig({ emailRegExp: /@example\.org$/i });
++import gitLogFormatter from 'eslint-formatter-git-log';
++export default gitLogFormatter.withConfig({ emailRegExp: /@example\.org$/i });
+```
+
+Direct calls with results alone still return a string. Pass ESLint’s working
+directory for parallel Git lookups and await the result.
 
 ```js
 import gitLogFormatter from 'eslint-formatter-git-log';
-const { style } = gitLogFormatter.defaultConfig;
 
-export default gitLogFormatter.withConfig({
-  // Reuse Git attribution across reports.
-  cache: true,
-  // Directory containing blame.json.
-  cacheLocation: 'node_modules/.cache/eslint-formatter-git-log',
-  // Match a complete author email address.
-  email: undefined,
-  // Match author email addresses with a regular expression.
-  emailRegExp: undefined,
-  // Whitespace to insert between items when formatting
-  gutter: '  ',
-  // Translations for plain text used when formatting
-  label: {
-    error: 'error',
-    warning: 'warning',
-  },
-  // Increase if you have files with 1000s of lines
-  locationColumnWidth: 8,
-  // Each function takes a string and returns the text to print.
-  style: {
-    // eg. "error"
-    error: style.error,
-    // eg. "/Users/guybrush/Dev/grogrates/src/index.js"
-    filePath: style.filePath,
-    // eg. "warning"
-    warning: style.warning,
-    // eg. "161:12"
-    location: style.location,
-    // eg. "no-process-exit"
-    rule: style.rule,
-    // eg. "bda304e570"
-    commit: style.commit,
-    // eg. "(1 year, 2 months ago)"
-    date: style.date,
-    // eg. "<guybrush@threepwood.grog>"
-    email: style.email,
-  },
+const report = gitLogFormatter(results);
+const parallelReport = await gitLogFormatter(results, {
+  cwd: process.cwd(),
+  color: false,
 });
 ```
 
+## Configuration
+
+Pass only the values you want to change to `withConfig()`. TypeScript users
+can import `Config` to check options and infer callback arguments.
+
+```ts
+import gitLogFormatter, { type Config } from 'eslint-formatter-git-log';
+
+const config: Config = {
+  cacheLocation: '.cache/git-log',
+  label: { warning: 'warn' },
+  style: { commit: (hash) => hash.toUpperCase() },
+};
+
+export default gitLogFormatter.withConfig(config);
+```
+
+| Option | Default | Behaviour |
+| --- | --- | --- |
+| `cache` | `true` | Reuse attribution for committed lines. |
+| `cacheLocation` | `node_modules/.cache/eslint-formatter-git-log` | Directory for `blame.json`, absolute or relative to ESLint’s working directory. |
+| `email` | `undefined` | Match one author email. |
+| `emailRegExp` | `undefined` | Match author emails with a regular expression. |
+| `gutter` | Two spaces | Separate columns. |
+| `label` | `{ error: 'error', warning: 'warning' }` | Change either label. |
+| `locationColumnWidth` | `8` | Set the minimum width of the line and column numbers. |
+| `style` | `gitLogFormatter.defaultConfig.style` | Override any of `filePath`, `location`, `error`, `warning`, `rule`, `commit`, `email` and `date`. Each function takes and returns a string. |
+
+## Performance
+
+On this repository, formatting 200 messages across five files took 14.6 ms
+with an empty cache and 6.5 ms on the next run. The published
+[0.6.4 package](https://www.npmjs.com/package/eslint-formatter-git-log/v/0.6.4)
+took 2,885 ms for the same messages.
+
+| Report | 0.6.4 | Cache disabled | Empty cache | Populated cache |
+| --- | ---: | ---: | ---: | ---: |
+| One message | 18.5 ms | 8.0 ms | 9.1 ms | 5.9 ms |
+| 100 messages on one line | 1,516 ms | 8.2 ms | 8.8 ms | 5.8 ms |
+| 200 adjacent lines | 2,219 ms | 10.1 ms | 10.7 ms | 6.7 ms |
+| 80 lines spread through one file | 1,604 ms | 8.8 ms | 9.7 ms | 6.4 ms |
+| 20 messages across 20 files | 411 ms | 31.3 ms | 33.7 ms | 7.3 ms |
+| 200 messages across five files | 2,885 ms | 13.8 ms | 14.6 ms | 6.5 ms |
+
+Each figure is the median of seven runs after one warm-up. Both versions
+formatted the same results on a clean checkout of `df6eda0` with Node.js
+26.13.1 and Git 2.56.1 on an Apple M5 Pro running macOS. The timings exclude
+linting. Your repository and Git history will affect the results.
+
 ## Development
 
-Use Node.js 26 and the pnpm version pinned in `package.json`. Run
-`pnpm install --frozen-lockfile`, `pnpm lint` and `pnpm test`.
+Use Node.js 26 and the pnpm version pinned in `package.json`.
 
-GitHub Actions reads `.node-version` for the build. It tests the packed
-formatter with the oldest supported CLI, ESLint 9 and the latest ESLint.
+```sh
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm test
+pnpm benchmark
+```
 
-Run `pnpm benchmark` in a clean checkout. It reports the median of seven runs
-after a warm-up. It measures formatting with caching disabled, an empty cache
-and a populated cache. Reports covering several files also measure the cost
-of one missing file. Each case uses a temporary directory.
+Run the benchmark in a clean checkout. For reports covering several files,
+it also measures a cache missing one file. To compare another build on
+the same checkout, run `node benchmark.mjs /path/to/other/dist`.
 
-To compare another build on the same checkout, run
-`node benchmark.mjs /path/to/other/dist`.
+GitHub Actions runs the tests on Linux, macOS and Windows. It checks the
+packed formatter with ESLint 8.23, 9.0 and the latest ESLint.
+See [Releasing](RELEASING.md) for the preview and publishing steps.
 
-## 🙋🏽‍♂️ Getting Help
+## Getting help
 
-Get help with issues by creating a [Bug Report] or discuss ideas by opening a
-[Feature Request].
+[Report a bug][bug report] or [request a feature][feature request].
 
 [bug report]:
   https://github.com/JamieMason/eslint-formatter-git-log/issues/new?template=bug_report.md
 [feature request]:
   https://github.com/JamieMason/eslint-formatter-git-log/issues/new?template=feature_request.md
 
-## 👀 Other Projects
+## Other projects
 
-If you find my Open Source projects useful, please share them ❤️
+If you find these projects useful, please share them.
 
 - [**eslint-plugin-move-files**](https://github.com/JamieMason/eslint-plugin-move-files)<br>Move
   and rename files while keeping imports up to date
@@ -279,7 +242,7 @@ If you find my Open Source projects useful, please share them ❤️
 - [**syncpack**](https://github.com/JamieMason/syncpack#readme)<br>Manage
   multiple package.json files, such as in pnpm workspaces
 
-## 🤓 Author
+## Author
 
 <img src="https://www.gravatar.com/avatar/acdf106ce071806278438d8c354adec8?s=100" align="left">
 
