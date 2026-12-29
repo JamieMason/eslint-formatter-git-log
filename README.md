@@ -57,6 +57,19 @@ import gitLogFormatter from 'eslint-formatter-git-log';
 Calling `gitLogFormatter(results)` returns a string. Use
 `await gitLogFormatter(results, { cwd: process.cwd() })` for parallel lookups.
 
+TypeScript declarations are included. Use `Config` to check a custom
+configuration and infer the argument types of style callbacks.
+
+```ts
+import gitLogFormatter, { type Config } from 'eslint-formatter-git-log';
+
+const config: Config = {
+  style: { commit: (hash) => hash.toUpperCase() },
+};
+
+export default gitLogFormatter.withConfig(config);
+```
+
 ## 👀 Examples
 
 ### Full Report

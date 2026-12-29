@@ -1,10 +1,38 @@
-import type { ESLint } from 'eslint';
 import colors from 'picocolors';
 import type { Blame } from './blame.js';
 import { blameAsync, blameSync } from './blame.js';
 import { getUserEmail } from './get-user-email.js';
 
-function styles(palette: ReturnType<typeof colors.createColors>) {
+// Only require the fields we use. Older ESLint releases ship without types.
+export interface LintResult {
+  filePath: string;
+  messages: readonly {
+    line?: number | undefined;
+    column?: number | undefined;
+    message: string;
+    ruleId?: string | null;
+    severity: number;
+  }[];
+}
+
+export interface FormatterContext {
+  cwd: string;
+  color?: boolean | undefined;
+}
+
+type Styles = Record<
+  | 'error'
+  | 'filePath'
+  | 'warning'
+  | 'location'
+  | 'rule'
+  | 'commit'
+  | 'date'
+  | 'email',
+  (text: string) => string
+>;
+
+function styles(palette: ReturnType<typeof colors.createColors>): Styles {
   return {
     error: palette.red,
     filePath: palette.underline,
@@ -30,19 +58,17 @@ export const defaultConfig = Object.freeze({
 
 export interface Config {
   /** Match the author's complete email address, including case. */
-  email?: string;
+  email?: string | undefined;
   /** When both filters are set, the address must match both. */
-  emailRegExp?: RegExp;
+  emailRegExp?: RegExp | undefined;
   gutter?: string;
   label?: Partial<typeof defaultConfig.label>;
   locationColumnWidth?: number;
-  style?: Partial<
-    Record<keyof typeof defaultConfig.style, (text: string) => string>
-  >;
+  style?: Partial<Styles>;
 }
 
 function render(
-  results: ESLint.LintResult[],
+  results: readonly LintResult[],
   files: Blame,
   config: Config,
   color?: boolean,
@@ -110,14 +136,14 @@ function render(
 }
 
 export function createGitLogFormatter(config: Config = {}) {
-  function formatter(results: ESLint.LintResult[]): string;
+  function formatter(results: readonly LintResult[]): string;
   function formatter(
-    results: ESLint.LintResult[],
-    context: ESLint.LintResultData,
+    results: readonly LintResult[],
+    context: FormatterContext,
   ): Promise<string>;
   function formatter(
-    results: ESLint.LintResult[],
-    context?: ESLint.LintResultData,
+    results: readonly LintResult[],
+    context?: FormatterContext,
   ) {
     // ESLint supplies a context and awaits formatters. Direct callers expect a string.
     if (context) {
@@ -134,4 +160,5 @@ export function createGitLogFormatter(config: Config = {}) {
   return formatter;
 }
 
-export const gitLogFormatter = createGitLogFormatter();
+export type GitLogFormatter = ReturnType<typeof createGitLogFormatter>;
+export const gitLogFormatter: GitLogFormatter = createGitLogFormatter();

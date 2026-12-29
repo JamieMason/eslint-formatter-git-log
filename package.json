@@ -35,7 +35,11 @@
   ],
   "license": "MIT",
   "type": "module",
-  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
   "peerDependencies": {
     "eslint": ">=8.23.0"
   },
@@ -48,6 +52,7 @@
     "format:source": "prettier --write .",
     "lint": "eslint .",
     "prepack": "yarn build",
-    "test": "yarn build && node --test"
+    "test": "yarn build && yarn test:types && node --test",
+    "test:types": "tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --module NodeNext type-tests/formatter.ts"
   }
 }

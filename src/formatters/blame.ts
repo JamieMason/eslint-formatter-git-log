@@ -1,7 +1,7 @@
 import childProcess from 'node:child_process';
 import os from 'node:os';
 import { promisify } from 'node:util';
-import type { ESLint } from 'eslint';
+import type { LintResult } from './git-log.js';
 
 const run = promisify(childProcess.execFile);
 const options = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 } as const;
@@ -26,7 +26,7 @@ type Lines = Map<number, Attribution | undefined>;
 // Only files confirmed as untracked by Git have a null entry.
 export type Blame = Map<string, Lines | null>;
 
-function collectLines(results: ESLint.LintResult[]): Blame {
+function collectLines(results: readonly LintResult[]): Blame {
   const files: Blame = new Map();
   for (const { filePath, messages } of results) {
     if (!messages.length) continue;
@@ -82,7 +82,7 @@ function parse(output: string, lines: Lines) {
   }
 }
 
-export function blameSync(results: ESLint.LintResult[]) {
+export function blameSync(results: readonly LintResult[]) {
   const files = collectLines(results);
   for (const { filePath, args, lines } of commands(files)) {
     try {
@@ -103,7 +103,7 @@ export function blameSync(results: ESLint.LintResult[]) {
   return files;
 }
 
-export async function blameAsync(results: ESLint.LintResult[], cwd: string) {
+export async function blameAsync(results: readonly LintResult[], cwd: string) {
   const files = collectLines(results);
   const queue = commands(files);
   async function worker() {
