@@ -1,9 +1,8 @@
-import { statSync } from 'node:fs';
 import os from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { git, gitSync, pathBatches } from './git.js';
 import type { Config, LintResult } from './git-log.js';
-import { planCache, restore, validate } from './cache.js';
+import { planCache, restore, validate, lookupOrder } from './cache.js';
 import { settingsSync, getSettings } from './repository.js';
 
 const blame = ['blame', '--incremental'];
@@ -42,8 +41,9 @@ function collectLines(results: readonly LintResult[]): Blame {
   return files;
 }
 
-function* commands(files: Blame) {
-  for (const [filePath, lines] of files) {
+function* commands(files: Blame, names: Iterable<string> = files.keys()) {
+  for (const filePath of names) {
+    const lines = files.get(filePath);
     if (!lines) continue;
     const sorted = [...lines.keys()]
       .filter((line) => lines.get(line) === undefined)
@@ -182,27 +182,6 @@ async function prepare(
   return { abbrev, blankBoundary, save };
 }
 
-// On a cold run, paths older than the index are likely to be tracked. This
-// is only a scheduling hint. Git status still decides what we can reuse.
-function waitForStatus(plan: ReturnType<typeof planCache>, cwd: string) {
-  if (!plan) return false;
-  if (plan.previous) {
-    for (const key of plan.keys.values()) {
-      if (plan.previous.entries.has(key)) return true;
-    }
-  }
-  const first = plan.keys.keys().next().value;
-  if (!first) return true;
-  try {
-    return (
-      statSync(resolve(cwd, first)).mtimeMs >=
-      statSync(join(plan.root, '.git', 'index')).mtimeMs
-    );
-  } catch {
-    return true;
-  }
-}
-
 function workerLimit(files: number) {
   // Larger batches benefit from fewer concurrent Git processes. Keep the
   // limit within the available CPU count on smaller machines as well.
@@ -220,14 +199,15 @@ export async function blameAsync(
   const plan = planCache(files, cwd, config);
   const ready = prepare(files, cwd, plan);
   const count = workerLimit(files.size);
-  if (waitForStatus(plan, cwd)) await ready;
-  const queue = commands(files);
+  const { early, pending } = lookupOrder(plan, files);
+  const immediate = commands(files, early);
+  const deferred = commands(files, pending);
   let checked: Promise<void> | undefined;
   async function checkUntracked() {
     for (const batch of pathBatches(files.keys()))
       markUntracked(files, cwd, await git([...others, ...batch], cwd));
   }
-  async function worker() {
+  async function processQueue(queue: ReturnType<typeof commands>) {
     for (const { filePath, args, lines } of queue) {
       try {
         parse(await git(args, cwd), lines);
@@ -242,6 +222,13 @@ export async function blameAsync(
     }
   }
 
+  async function worker() {
+    await processQueue(immediate);
+    if (pending.length) {
+      await ready;
+      await processQueue(deferred);
+    }
+  }
   const [{ abbrev, blankBoundary, save }] = await Promise.all([
     ready,
     ...Array.from({ length: count }, worker),

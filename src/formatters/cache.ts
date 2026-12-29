@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Attribution, Blame } from './blame.js';
 import type { Config } from './git-log.js';
@@ -16,6 +16,7 @@ interface Plan {
   path: string;
   keys: Map<string, string>;
   previous?: Snapshot;
+  checked: Map<string, Identity>;
   statusArgs: string[];
 }
 
@@ -52,7 +53,14 @@ export function planCache(
     '-z',
     ...args,
   ];
-  return { root, path, keys, previous: readCache(path), statusArgs };
+  return {
+    root,
+    path,
+    keys,
+    previous: readCache(path),
+    statusArgs,
+    checked: new Map(),
+  };
 }
 
 function status(output: string) {
@@ -89,6 +97,42 @@ function identity(path: string, previous?: Identity): Identity | undefined {
   } catch {
     return;
   }
+}
+
+// Start known misses while Git checks status. A file older than the index
+// is likely tracked. This timing hint only affects the order of lookups.
+export function lookupOrder(plan: Plan | undefined, files: Blame) {
+  if (!plan) return { early: files.keys(), pending: [] };
+  const early: string[] = [],
+    pending: string[] = [];
+  let indexTime: number | undefined;
+  for (const [name, key] of plan.keys) {
+    const path = resolve(plan.root, key);
+    const prior = plan.previous?.entries.get(key);
+    if (prior) {
+      const current = identity(path, prior);
+      if (current) {
+        plan.checked.set(key, current);
+        if (current.digest !== prior.digest) {
+          early.push(name);
+          continue;
+        }
+      }
+    } else if (!plan.previous) {
+      try {
+        if (indexTime === undefined)
+          indexTime = statSync(resolve(plan.root, '.git', 'index')).mtimeMs;
+        if (statSync(path).mtimeMs < indexTime) {
+          early.push(name);
+          continue;
+        }
+      } catch {
+        indexTime = 0;
+      }
+    }
+    pending.push(name);
+  }
+  return { early, pending };
 }
 
 // Merge sorted ranges without expanding the cache into individual lines.
@@ -135,6 +179,7 @@ export function validate(
     context,
     previous,
     history,
+    checked: plan.checked,
     root: plan.root,
     keys: plan.keys,
     path: plan.path,
@@ -168,7 +213,8 @@ export function restore(
     if (!lines) continue;
     if (!context) continue;
     const entry = entries.get(key);
-    const current = identity(resolve(state.root, key), entry);
+    const current =
+      state.checked.get(key) ?? identity(resolve(state.root, key), entry);
     if (!current) continue;
     const ranges = entry?.digest === current.digest ? entry.ranges : undefined;
     if (ranges) {
