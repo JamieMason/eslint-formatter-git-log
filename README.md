@@ -67,8 +67,10 @@ By default, a report of every Error or Warning in the Codebase is displayed:
 
 ### Personalised Reports
 
-When an `emailRegExp` is provided such as `/you@yours.com/`, a report is shown
-that relates only to changes you yourself have made.
+Use `email` to match a complete address. Matching is case-sensitive, and
+characters such as `+` and `.` have their usual meaning in an email address.
+Use `emailRegExp` for patterns such as `/@example\.org$/i`. If you set both
+filters, the address must match both.
 
 1.  Create `custom-formatter.mjs` in your project.
 
@@ -76,7 +78,7 @@ that relates only to changes you yourself have made.
     import gitLogFormatter from 'eslint-formatter-git-log';
 
     export default gitLogFormatter.withConfig({
-      emailRegExp: /you@yours.com/,
+      email: 'you+work@example.org',
     });
     ```
 
@@ -103,20 +105,20 @@ An optional helper is available at `gitLogFormatter.getUserEmail()` which reads
 import gitLogFormatter from 'eslint-formatter-git-log';
 
 export default gitLogFormatter.withConfig({
-  emailRegExp: new RegExp(gitLogFormatter.getUserEmail()),
+  email: gitLogFormatter.getUserEmail(),
 });
 ```
 
 #### `$GIT_COMMITTER_EMAIL`
 
-Alternatively, if your Team each have their `$GIT_COMMITTER_EMAIL` Environment
-Variable exported and reachable, then the following is enough.
+To prefer the committer address from the environment, fall back to Git when
+the variable is unset.
 
 ```js
 import gitLogFormatter from 'eslint-formatter-git-log';
 
 export default gitLogFormatter.withConfig({
-  emailRegExp: new RegExp(process.env.GIT_COMMITTER_EMAIL),
+  email: process.env.GIT_COMMITTER_EMAIL ?? gitLogFormatter.getUserEmail(),
 });
 ```
 
@@ -140,7 +142,9 @@ import gitLogFormatter from 'eslint-formatter-git-log';
 const { style } = gitLogFormatter.defaultConfig;
 
 export default gitLogFormatter.withConfig({
-  // If set, only show result when Author Email matches this pattern
+  // Match a complete author email address.
+  email: undefined,
+  // Match author email addresses with a regular expression.
   emailRegExp: undefined,
   // Whitespace to insert between items when formatting
   gutter: '  ',

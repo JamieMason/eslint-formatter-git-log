@@ -18,6 +18,7 @@ function styles(palette: ReturnType<typeof colors.createColors>) {
 }
 
 export const defaultConfig = Object.freeze({
+  email: undefined,
   emailRegExp: undefined,
   gutter: '  ',
   label: { error: 'error', warning: 'warning' },
@@ -28,6 +29,9 @@ export const defaultConfig = Object.freeze({
 });
 
 export interface Config {
+  /** Match the author's complete email address, including case. */
+  email?: string;
+  /** When both filters are set, the address must match both. */
   emailRegExp?: RegExp;
   gutter?: string;
   label?: Partial<typeof defaultConfig.label>;
@@ -63,7 +67,7 @@ function render(
 
   for (const { filePath, messages } of results) {
     const lines = files.get(filePath);
-    if (lines === undefined || (lines === null && filter)) continue;
+    if (lines === undefined) continue;
     let showPath = true;
     let lastCommit: string | undefined;
     let footer = '';
@@ -73,9 +77,10 @@ function render(
       if (info === undefined) {
         throw new Error(`Missing Git blame for ${filePath}:${lineNumber}`);
       }
-      if (filter && info) {
+      if (config.email !== undefined && info?.email !== config.email) continue;
+      if (filter) {
         filter.lastIndex = 0;
-        if (!filter.test(info.email)) continue;
+        if (!info || !filter.test(info.email)) continue;
       }
 
       if (showPath) {

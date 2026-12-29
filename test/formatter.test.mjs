@@ -111,6 +111,31 @@ test('filters before printing headings and honours custom styles for every messa
   assert.equal(custom.defaultConfig, format.defaultConfig);
 });
 
+test('matches complete email addresses literally and combines both filters', (t) => {
+  const email = 'a.b+dev@example.org';
+  t.mock.method(childProcess, 'execFileSync', () =>
+    blame.replace('a@example.org', email),
+  );
+  const results = [{ filePath: 'file.js', messages: [message(1), message(2)] }];
+  const report = format.withConfig({ email })(results);
+  assert.ok(report.includes(email));
+  assert.doesNotMatch(report, /b@example/);
+  for (const other of [
+    'dev@example.org',
+    email.toUpperCase(),
+    'a.b+dev@exampleXorg',
+    '.*',
+    '',
+  ]) {
+    assert.equal(format.withConfig({ email: other })(results), '');
+  }
+  assert.equal(
+    format.withConfig({ email, emailRegExp: /example/ })(results),
+    report,
+  );
+  assert.equal(format.withConfig({ email, emailRegExp: /^b/ })(results), '');
+});
+
 test('splits long argument lists and retains the last sparse diagnostic', (t) => {
   const git = t.mock.method(childProcess, 'execFileSync', (_, args) => {
     const ranges = args.slice(args.indexOf('-L'), -2);
@@ -179,6 +204,12 @@ test('reports untracked files alongside tracked files without inventing an autho
   );
   assert.doesNotMatch(filtered, /untracked|new \[file\]/);
   assert.match(filtered, /staged\.js/);
+  const exact = await format.withConfig({ email: 'not.committed.yet' })(
+    results,
+    context,
+  );
+  assert.doesNotMatch(exact, /untracked|new \[file\]/);
+  assert.match(exact, /staged\.js/);
   await assert.rejects(
     format([{ filePath: 'staged.js', messages: [message(3)] }], context),
     /git/,
