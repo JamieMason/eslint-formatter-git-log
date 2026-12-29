@@ -1,0 +1,66 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - run: yarn lint
+      - run: yarn test
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: eslint-formatter-git-log-*.tgz
+          if-no-files-found: error
+
+  compatibility:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: '14.17.0'
+            eslint: '8.23.0'
+          - node: '18.18.0'
+            eslint: '9.0.0'
+          - node: '26'
+            eslint: latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run ESLint with the installed formatter
+        env:
+          ESLINT_VERSION: ${{ matrix.eslint }}
+        run: |
+          mkdir consumer
+          cd consumer
+          echo '{"private":true,"type":"module"}' > package.json
+          npm install --ignore-scripts --no-audit "eslint@$ESLINT_VERSION" ../eslint-formatter-git-log-*.tgz
+          echo 'export default [{ rules: { "no-debugger": "warn" } }];' > eslint.config.js
+          echo 'debugger;' > example.js
+          git add -- example.js
+          ./node_modules/.bin/eslint --no-color --format git-log example.js > report.txt
+          cat report.txt
+          grep -Fq 'no-debugger' report.txt
+          grep -Fq '<not.committed.yet>' report.txt

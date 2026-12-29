@@ -4,8 +4,7 @@
 
 [![NPM version](http://img.shields.io/npm/v/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
 [![NPM downloads](http://img.shields.io/npm/dm/eslint-formatter-git-log.svg?style=flat-square)](https://www.npmjs.com/package/eslint-formatter-git-log)
-[![Build Status](http://img.shields.io/travis/JamieMason/eslint-formatter-git-log/master.svg?style=flat-square)](https://travis-ci.org/JamieMason/eslint-formatter-git-log)
-[![Maintainability](https://api.codeclimate.com/v1/badges/12697dca45d1de3f1bfc/maintainability)](https://codeclimate.com/github/JamieMason/eslint-formatter-git-log/maintainability)
+[![CI](https://github.com/JamieMason/eslint-formatter-git-log/actions/workflows/ci.yml/badge.svg)](https://github.com/JamieMason/eslint-formatter-git-log/actions/workflows/ci.yml)
 
 ## Table of Contents
 
@@ -173,8 +172,11 @@ export default gitLogFormatter.withConfig({
 
 ## Development
 
-Use Node.js 24 and Yarn Classic for development. Run
+Use Node.js 26 and Yarn Classic for development. Run
 `yarn install --frozen-lockfile`, `yarn lint` and `yarn test`.
+
+GitHub Actions reads `.node-version` for the build. It tests the packed
+formatter with the oldest supported CLI, ESLint 9 and the latest ESLint.
 
 Run `yarn benchmark` from the repository root to measure formatting time with
 real Git history. Each case reports the median of seven runs after a warm-up.
