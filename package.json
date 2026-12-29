@@ -35,6 +35,7 @@
   ],
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.31.0",
   "types": "./dist/index.d.ts",
   "exports": {
     "types": "./dist/index.d.ts",
@@ -45,14 +46,14 @@
   },
   "repository": "JamieMason/eslint-formatter-git-log",
   "scripts": {
-    "benchmark": "yarn build && node benchmark.mjs",
+    "benchmark": "pnpm run build && node benchmark.mjs",
     "build": "rm -rf ./dist && tsc --project .",
-    "format": "yarn format:lint && yarn format:source",
-    "format:lint": "yarn lint --fix",
+    "format": "pnpm run format:lint && pnpm run format:source",
+    "format:lint": "pnpm run lint --fix",
     "format:source": "prettier --write .",
     "lint": "eslint .",
-    "prepack": "yarn build",
-    "test": "yarn build && yarn test:types && node --test",
+    "prepack": "pnpm run build",
+    "test": "pnpm run build && pnpm run test:types && node --test",
     "test:types": "tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --module NodeNext type-tests/formatter.ts"
   }
 }

@@ -33,11 +33,11 @@ const scenarios = {
   single: [file('README.md', 1)],
   repeated: [file('README.md', 100, 0)],
   adjacent: [file('README.md', 200)],
-  sparse: [file('yarn.lock', 80, 7)],
+  sparse: [file('pnpm-lock.yaml', 80, 7)],
   scattered: paths.map((path) => file(path, 1)),
   mixed: [
     'README.md',
-    'yarn.lock',
+    'pnpm-lock.yaml',
     'src/formatters/git-log.ts',
     'CHANGELOG.md',
     'package.json',

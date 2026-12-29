@@ -28,7 +28,7 @@ Your [version of ESLint](https://eslint.org/docs/latest/use/getting-started#prer
 may require a newer Node.js release.
 
 ```bash
-npm install --save-dev eslint eslint-formatter-git-log
+pnpm add -D eslint eslint-formatter-git-log
 ```
 
 ## 🕹 Usage
@@ -192,13 +192,13 @@ export default gitLogFormatter.withConfig({
 
 ## Development
 
-Use Node.js 26 and Yarn Classic for development. Run
-`yarn install --frozen-lockfile`, `yarn lint` and `yarn test`.
+Use Node.js 26 and the pnpm version pinned in `package.json`. Run
+`pnpm install --frozen-lockfile`, `pnpm lint` and `pnpm test`.
 
 GitHub Actions reads `.node-version` for the build. It tests the packed
 formatter with the oldest supported CLI, ESLint 9 and the latest ESLint.
 
-Run `yarn benchmark` from the repository root to measure formatting time with
+Run `pnpm benchmark` from the repository root to measure formatting time with
 real Git history. Each case reports the median of seven runs after a warm-up.
 To compare another build on the same checkout, run
 `node benchmark.mjs /path/to/other/dist`.
@@ -231,7 +231,7 @@ If you find my Open Source projects useful, please share them ❤️
 - [**self-help**](https://github.com/JamieMason/self-help#readme)<br>Interactive
   Q&A Guides for Web and the Command Line
 - [**syncpack**](https://github.com/JamieMason/syncpack#readme)<br>Manage
-  multiple package.json files, such as in Lerna Monorepos and Yarn Workspaces
+  multiple package.json files, such as in pnpm workspaces
 
 ## 🤓 Author
 
